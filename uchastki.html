@@ -1893,9 +1893,9 @@ async function matPull(){if(!CF||RO)return;try{const r=await fetch(CF.u+'/rest/v
 /* арматура второй цепи СИП: концы — анкер; поворот ≥45° или анкерная опора — 2 анкера; иначе поддерживающий.
    Вторая цепь — ответвление от первой: в начале 4 прокола СИП–СИП, на конце 4 колпачка */
 function s2Arm(z){const U=new Map(P.map(p=>[p.uid,p])),g=s2Geo(z),pts=g.pts,r={anc:0,sus:0,ct70:0,cap:0,len:g.len,done:false};if(pts.length<2)return r;
- const ps=pts.filter(q=>q.p).map(q=>U.get(q.p.uid||q.p)).filter(Boolean);r.done=ps.length>1&&ps.every(p=>wdone(p,5));const K1=Math.cos(pts[0].lat*Math.PI/180);
- for(let i=1;i<pts.length-1;i++){const q=pts[i],p=q.p?U.get(q.p.uid||q.p):null,a=pts[i-1],b=pts[i+1];const d1=Math.atan2(a.lat-q.lat,(a.lon-q.lon)*K1),d2=Math.atan2(b.lat-q.lat,(b.lon-q.lon)*K1);let d=Math.abs(d1-d2)*180/Math.PI;if(d>180)d=360-d;if((p&&p.t=='A')||180-d>=45)r.anc+=2;else r.sus++}
- r.anc+=2;r.ct70+=4;r.cap+=4;return r}
+ r.pt=[];const pp=q=>q.p?U.get(q.p.uid||q.p)||null:null;const ps=pts.filter(q=>q.p).map(q=>U.get(q.p.uid||q.p)).filter(Boolean);r.done=ps.length>1&&ps.every(p=>wdone(p,5));const K1=Math.cos(pts[0].lat*Math.PI/180);
+ for(let i=1;i<pts.length-1;i++){const q=pts[i],p=q.p?U.get(q.p.uid||q.p):null,a=pts[i-1],b=pts[i+1];const d1=Math.atan2(a.lat-q.lat,(a.lon-q.lon)*K1),d2=Math.atan2(b.lat-q.lat,(b.lon-q.lon)*K1);let d=Math.abs(d1-d2)*180/Math.PI;if(d>180)d=360-d;if((p&&p.t=='A')||180-d>=45){r.anc+=2;r.pt.push({p,anc:2,sus:0})}else{r.sus++;r.pt.push({p,anc:0,sus:1})}}
+ r.anc+=2;r.ct70+=4;r.cap+=4;r.pt.push({p:pp(pts[0]),anc:1,sus:0,ct70:4},{p:pp(pts[pts.length-1]),anc:1,sus:0});return r}
 function matUse(all){const C=sipCalc(),E=all?C.ED.filter(e=>e.kind!='n'&&e.kind!='x'&&e.kind!='c'):C.ED.filter(e=>wdone(e.a,5)&&wdone(e.b,5)),deg=new Map(),inst=new Set(),ND=new Map([...C.ND.values()].map(d=>[d.p,d])),br=new Map();
  E.forEach(e=>{deg.set(e.a,(deg.get(e.a)||0)+1);deg.set(e.b,(deg.get(e.b)||0)+1);inst.add(e.a.uid+'|'+e.b.uid);inst.add(e.b.uid+'|'+e.a.uid)});
  (C.PCS||[]).forEach(pc=>{const a=C.U.get(pc.nodes[0]),b=C.U.get(pc.nodes[1]);if(!a||!b)return;const d=ND.get(a);if(d&&d.role==='branch'&&inst.has(a.uid+'|'+b.uid))br.set(a,(br.get(a)||0)+1)});
