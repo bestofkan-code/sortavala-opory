@@ -214,11 +214,13 @@ function vfTxt(p){const v=p.vf;if(!v)return vfEl(p)?'<div style="font-size:11.5p
  return `<div style="font-size:11.5px;color:${b?'#ea580c':'#15803d'}">Сверено ${esc(v.d||'')}${v.e?' · '+esc(v.e):''}: закладная ${VFS[v.z||vfExp(p)]}${b?' · <b>'+b+'</b>':''}${v.c?' · '+esc(v.c):''}</div>`}
 function vfH(p){return VF_ON&&(vfEl(p)||p.vf)?'<div class="vfb" data-vfb></div>':''}
 function vfSet(p,ch){p.vf=Object.assign({},p.vf||{z:vfExp(p)},ch,{d:vfToday(),e:WHO||''})}
+var VFO=false;try{VFO=localStorage.getItem(KEY+'_vfo')==='1'}catch(e){}/* «Сверка на месте» свёрнута по умолчанию */
 function vfDraw(b,p){const v=p.vf,bad=vfBad(p);b.className='vfb'+(v?(bad?' bad':' ok'):'');
- b.innerHTML=`<div class="vft">Сверка на месте</div><label class="vfc"><input type=checkbox data-vok ${v?'checked':''}> котлован на месте, точка на карте верна</label>
+ const st=v?('✓ сверено '+(v.d?v.d.slice(8,10)+'.'+v.d.slice(5,7):'')+(bad?' · '+bad:'')):'не сверено';b.innerHTML=`<div class="vft" data-vt style="cursor:pointer;user-select:none">Сверка на месте <span style="font-weight:400;opacity:.75;font-size:.88em">${esc(st)}</span><span style="float:right">${VFO?'▾':'▸'}</span></div><div data-vbody ${VFO?'':'hidden'}><label class="vfc"><input type=checkbox data-vok ${v?'checked':''}> котлован на месте, точка на карте верна</label>
 <div class="vfr"><label>Закладная факт.<select data-vz>${['24','30'].map(z=>`<option value="${z}" ${((v&&v.z)||vfExp(p))==z?'selected':''}>${VFZ[z]}${z==vfExp(p)?' — по типу':''}</option>`).join('')}</select></label><button type=button data-vg>📍 Точка не там — поставить по GPS</button></div>
-<input type=text data-vc placeholder="Комментарий к сверке" value="${esc((v&&v.c)||'')}">${v?`<small>Сверено ${esc(v.d||'')}${v.e?' · '+esc(v.e):''}${v.mv?' · перенесена на '+v.mv+' м':''}${bad?' · <b>'+bad+'</b>':''}</small>`:''}`;
+<input type=text data-vc placeholder="Комментарий к сверке" value="${esc((v&&v.c)||'')}">${v?`<small>Сверено ${esc(v.d||'')}${v.e?' · '+esc(v.e):''}${v.mv?' · перенесена на '+v.mv+' м':''}${bad?' · <b>'+bad+'</b>':''}</small>`:''}</div>`;
  const ch=()=>{upd(p);save();stats();mark(p);vfDraw(b,p)};
+ b.querySelector('[data-vt]').onclick=()=>{VFO=!VFO;try{localStorage.setItem(KEY+'_vfo',VFO?'1':'0')}catch(e){}vfDraw(b,p)};
  b.querySelector('[data-vok]').onchange=e=>{if(e.target.checked)vfSet(p,{z:b.querySelector('[data-vz]').value});else{if(p.vf&&p.vf.mv&&!confirm('Снять сверку? Опора останется в новой точке (старая — в истории опоры).')){e.target.checked=true;return}p.vf=null}ch()};
  b.querySelector('[data-vz]').onchange=e=>{vfSet(p,{z:e.target.value});ch();if(vfBad(p))toast(p.id+': '+vfBad(p))};
  b.querySelector('[data-vc]').onchange=e=>{vfSet(p,{c:e.target.value.trim()});ch()};
