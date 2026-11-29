@@ -1103,7 +1103,7 @@ function kmCnt(uf){uf=uf||(()=>1);const W2=(a,b)=>(a&&uf(a)?.5:0)+(b&&uf(b)?.5:0
  try{const C=sipCalc(),ok=p=>!p.x&&wdone(p,5);C.ED.forEach(x=>{if(ok(x.a)&&ok(x.b))c.sip+=x.len*W2(x.a,x.b)});(C.S2X||[]).forEach(z=>{if(z.done)c.s2+=z.len*W2(z.pc&&z.pc.a,z.pc&&z.pc.b)})}catch(e){}
  c.hk=(HK||[]).filter(h=>{const n=kmNear(+h.lat,+h.lon);return !n||uf(n)}).length;try{(S2||[]).forEach(z=>{c.hk+=s2Geo(z).pts.filter(q=>{if(!q.hook)return false;const n=kmNear(q.lat,q.lon);return !n||uf(n)}).length})}catch(e){}
  P.filter(p=>!p.x&&uf(p)).forEach(p=>{const r=p.ar;let a=[0,0,0,0];if(r&&(r.h||r.a||r.pc||('s' in r))){const v=arV(p);a=[v.h,v.a,v.s,v.pc]}else if(wdone(p,5)){const pl=arPlan(p);a=[pl.h,pl.a,pl.a?0:1,pl.pc]}a.forEach((v,i)=>c.ar[i]+=+v||0)});
- try{(S2||[]).forEach(z=>{const r=s2Arm(z);if(r.done)r.pt.forEach(x=>{if(x.p&&!uf(x.p))return;const a=x.p&&x.p.ar;if(a&&(a.h||a.a||a.pc||('s' in a)))return;/* у опоры есть фактическая запись арматуры бригады — она уже включает вторую цепь */c.ar[0]+=x.anc+x.sus;c.ar[1]+=x.anc;c.ar[2]+=x.sus;c.ar[3]+=x.ct70||0})})}catch(e){}
+ try{(S2||[]).forEach(z=>{const r=s2Arm(z);const zp=(z.path||[]).map(q=>q&&q.p&&P.find(p=>p.uid==q.p)).find(Boolean);if(r.done)r.pt.forEach(x=>{if(x.p?!uf(x.p):(zp&&!uf(zp)))return;const a=x.p&&x.p.ar;if(a&&(a.h||a.a||a.pc||('s' in a)))return;/* у опоры есть фактическая запись арматуры бригады — она уже включает вторую цепь */c.ar[0]+=x.anc+x.sus;c.ar[1]+=x.anc;c.ar[2]+=x.sus;c.ar[3]+=x.ct70||0})})}catch(e){}
  c.sip=Math.round(c.sip);c.s2=Math.round(c.s2);return c}
 function kmCntU(){if(typeof ucOf!='function')return null;return{1:kmCnt(p=>ucOf(p)==1),2:kmCnt(p=>ucOf(p)==2)}}
 const kmN=v=>(+v||0).toLocaleString('ru-RU');
