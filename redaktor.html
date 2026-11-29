@@ -1120,17 +1120,17 @@ function kmLeg0(m){const N=['n','Номер опоры'],O=['p','Опора',{t:
 function ucPdfFill(g,C,ppm,mx,my,mw,mh,u){const R=Math.max(12,60*ppm),R2=R*R,pts=[];
  P.forEach(p=>{if(!p||!p.tp||(p.x&&!p.sx))return;const c=C(p.lat,p.lon),x=c[0]-mx,y=c[1]-my;if(x<-R||y<-R||x>mw+R||y>mh+R)return;pts.push([x,y,ucOf(p)])});
  const G=new Map(),key=(i,j)=>i+','+j;pts.forEach(q=>{const kk=key(Math.floor(q[0]/R),Math.floor(q[1]/R));if(!G.has(kk))G.set(kk,[]);G.get(kk).push(q)});
- const st=Math.max(3,Math.round(Math.min(mw,mh)/700)),nx=Math.ceil(mw/st),ny=Math.ceil(mh/st),A=new Uint8Array(nx*ny);
+ const st=Math.max(2,Math.round(Math.min(mw,mh)/900)),nx=Math.ceil(mw/st),ny=Math.ceil(mh/st),A=new Uint8Array(nx*ny);
  for(let j=0;j<ny;j++){const y=j*st+st/2,gj=Math.floor(y/R);for(let i=0;i<nx;i++){const x=i*st+st/2,gi=Math.floor(x/R);let bd=R2,bu=0;
   for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const L2=G.get(key(gi+a,gj+b));if(!L2)continue;for(const q of L2){const dx=q[0]-x,dy=q[1]-y,d=dx*dx+dy*dy;if(d<bd){bd=d;bu=q[2]}}}
   A[j*nx+i]=bu}}
- const CF={1:'rgba(37,99,235,.33)',2:'rgba(249,115,22,.38)'},E={1:'rgba(29,78,216,.9)',2:'rgba(194,65,12,.9)'},bw=Math.max(st,.45*u);
- g.save();for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const v=A[j*nx+i];if(!v)continue;g.fillStyle=CF[v];g.fillRect(mx+i*st,my+j*st,st+.5,st+.5)}
- for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const v=A[j*nx+i];if(!v)continue;const r=i+1<nx?A[j*nx+i+1]:0,l=i>0?A[j*nx+i-1]:0,d=j+1<ny?A[(j+1)*nx+i]:0,t=j>0?A[(j-1)*nx+i]:0;
-  if(!r||!l||!d||!t){g.fillStyle=E[v];g.fillRect(mx+i*st,my+j*st,st+.5,st+.5)}}
- g.fillStyle='rgba(124,58,237,.95)';for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const v=A[j*nx+i];if(!v)continue;const r=i+1<nx?A[j*nx+i+1]:0,d=j+1<ny?A[(j+1)*nx+i]:0;
-  if(r&&r!==v)g.fillRect(mx+i*st+st-bw/2,my+j*st-1,bw,st+2);if(d&&d!==v)g.fillRect(mx+i*st-1,my+j*st+st-bw/2,st+2,bw)}
- g.restore()}
+ const cv=document.createElement('canvas');cv.width=nx;cv.height=ny;const c2=cv.getContext('2d'),im=c2.createImageData(nx,ny),D=im.data,
+  CF={1:[37,99,235,84],2:[249,115,22,97]},E={1:[29,78,216,230],2:[194,65,12,230]},B=[124,58,237,242],bw=Math.max(1,Math.round(.5*u/st));
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const v=A[j*nx+i];if(!v)continue;let c=CF[v];
+  const r=i+1<nx?A[j*nx+i+1]:0,l=i>0?A[j*nx+i-1]:0,d=j+1<ny?A[(j+1)*nx+i]:0,t=j>0?A[(j-1)*nx+i]:0;if(!r||!l||!d||!t)c=E[v];
+  else{let bnd=false;for(let a=-bw;a<=bw&&!bnd;a++)for(let b=-bw;b<=bw;b++){const ii=i+a,jj=j+b;if(ii<0||jj<0||ii>=nx||jj>=ny)continue;const w=A[jj*nx+ii];if(w&&w!==v){bnd=true;break}}if(bnd)c=B}
+  const o=(j*nx+i)*4;D[o]=c[0];D[o+1]=c[1];D[o+2]=c[2];D[o+3]=c[3]}
+ c2.putImageData(im,0,0);g.save();g.imageSmoothingEnabled=false;g.drawImage(cv,mx,my,nx*st,ny*st);g.restore()}
 async function buildPlan(o){window.KMUC=!!o.uc&&!!o.km&&o.km!='kro'&&typeof ucOf=='function';const A1=o.paper=='A1',A3=o.paper=='A3'||A1,u=(A1?200:250)/25.4,CW=Math.round((A1?841:A3?420:297)*u),CH=Math.round((A1?594:A3?297:210)*u),cv=document.createElement('canvas');cv.width=CW;cv.height=CH;const g=shdCtx(cv.getContext('2d'));g.fillStyle='#fff';g.fillRect(0,0,CW,CH);
 const GO=o.gost!==false,LG=o.legend!==false,FL=20*u,FM=5*u,SW=185*u,SHh=55*u,pad=10*u,panelW=GO?(LG?(A3?126:96)*u:0):(LG?(A3?96:72)*u:0),top=GO?FM:(A3?22:18)*u,mx=GO?FL:pad,my=top,mw=GO?CW-FL-FM-panelW:CW-2*pad-panelW-(LG?4*u:0),mh=GO?CH-2*FM:CH-top-pad-4*u,F=GO?'osifont, Arial, Helvetica, sans-serif':'Arial, Helvetica, sans-serif',SOV=GO?Math.max(0,SW-panelW):0;
 if(GO&&!window.OSIF){try{const ff=new FontFace('osifont','url(fonts/osifont-lgpl3fe.woff)');await ff.load();document.fonts.add(ff);window.OSIF=1}catch(e){}}

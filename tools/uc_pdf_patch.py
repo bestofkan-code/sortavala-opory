@@ -77,3 +77,5 @@ rep("legend:$('pdlg').checked||!!KMV(),",
 
 open(F, 'w', encoding='utf-8').write(s)
 print('ok')
+
+# v2: заливка через ImageData (без сетки на стыках клеток) — применена прямо в redaktor.html, см. коммит
