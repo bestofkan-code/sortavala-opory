@@ -7,5 +7,5 @@ for f in sys.argv[1:]:
     assert s.count(vp)==1,(f,'vp')
     s=s.replace(vp,vp+DET)
     i=s.rfind('</body>');assert i>0
-    s=s[:i]+'<script src="lib/phone.js?v=1"></script>\n'+s[i:]
+    s=s[:i]+'<script src="lib/phone.js?v=2"></script>\n'+s[i:]
     open(f,'w').write(s);print(f,'ok')
