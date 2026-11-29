@@ -1,0 +1,565 @@
+// Telegram-бот карты опор «Сортавала».
+// Supabase Edge Function «tg-bot». Секрет TELEGRAM_BOT_TOKEN задаётся в настройках Supabase (Edge Functions → Secrets).
+// Webhook: GET <url>?setup=<admin_code из bot_config>. Вечерняя сводка: <url>?cron=<cron_key из bot_config>.
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
+const SURL = Deno.env.get("SUPABASE_URL") || "";
+const SB = createClient(SURL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", { auth: { persistSession: false } });
+const API = "https://api.telegram.org/bot" + TOKEN;
+const FN_URL = SURL + "/functions/v1/tg-bot";
+const MAP = "https://bestofkan-code.github.io/sortavala-opory/";
+
+const NAMES = ["Иль", "Женя", "Леонид", "Никита"];
+const CREW = "Начальник участка";
+const WK: [number, string][] = [[1, "Забурен котлован"], [11, "Котлован заземления"], [2, "Установлена закладная"], [3, "Забетонирована"], [10, "Гравитационный фундамент"], [4, "Установлена опора"], [16, "Установлен цоколь"], [12, "Установлен кронштейн"], [5, "Протянут СИП"], [6, "Установлен светильник"], [7, "Демонтаж забора"], [8, "Демонтаж старой опоры"], [9, "Подрезка крон деревьев"], [14, "Подрезка крон (бригада)"], [13, "Вывоз отходов"]];
+const WN: Record<number, string> = Object.fromEntries(WK);
+const SH: Record<number, string> = { 1: "Котлован", 11: "Заземление", 2: "Закладная", 3: "Бетон", 10: "Грав. фундамент", 4: "Опора", 16: "Цоколь", 12: "Кронштейн", 5: "СИП", 6: "Светильник", 7: "Забор", 8: "Демонтаж", 9: "Кроны", 14: "Кроны (бригада)", 13: "Вывоз" };
+const CREW_K = [5, 6, 11, 12, 14];
+const OK_ROLES = ["user", "crew", "admin"];
+
+// ---------- утилиты ----------
+const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const msk = (off = 0) => new Date(Date.now() + 3 * 3600e3 + off * 86400e3).toISOString().slice(0, 10);
+const dm = (d: string) => (/^\d{4}-\d\d-\d\d/.test(d || "") ? d.slice(8, 10) + "." + d.slice(5, 7) : d);
+const dmy = (d: string) => dm(d) + "." + d.slice(0, 4);
+async function tg(method: string, body: Record<string, unknown>) {
+  const r = await fetch(API + "/" + method, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) console.log("tg error", method, JSON.stringify(j).slice(0, 300));
+  return j;
+}
+const send = (chat: number, text: string, extra: Record<string, unknown> = {}) =>
+  tg("sendMessage", { chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+async function sendLong(chat: number, text: string) {
+  const parts: string[] = [];
+  let cur = "";
+  for (const line of text.split("\n")) {
+    if ((cur + line).length > 3800) { parts.push(cur); cur = ""; }
+    cur += line + "\n";
+  }
+  if (cur.trim()) parts.push(cur);
+  for (const p of parts) await send(chat, p);
+}
+async function sha(s: string) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function cfg(key: string) {
+  const { data } = await SB.from("bot_config").select("value").eq("key", key).maybeSingle();
+  return data?.value || "";
+}
+
+// ---------- опоры ----------
+type Pole = { uid: string; id: string; tp: string; n: number; t: string; f: string | null; g: boolean; x: boolean; pp: boolean; lat: number; lon: number; w: Record<string, string> | null; kr: number; sv: number; done: boolean; date: string | null; note: string | null; h: number | null; ed: string | null };
+const PCOLS = "uid,id,tp,n,t,f,g,x,pp,lat,lon,w,kr,sv,done,date,note,h,ed";
+let PC: { at: number; P: Pole[]; idx: Map<string, Pole> } | null = null;
+function norm(s: string) {
+  return s.toLowerCase().replace(/ё/g, "е").replace(/[–—−_]/g, "-").replace(/№/g, "")
+    .replace(/ktp|kтп|кtp/g, "ктп").replace(/tp|тp|tп/g, "тп").replace(/e\s*2|е\s*2/g, "э2");
+}
+function aliases(id: string) {
+  const k = norm(id).replace(/\s+/g, "");
+  const a = new Set([k]);
+  let m;
+  if ((m = k.match(/^тп(\d.*)$/))) a.add(m[1]);
+  if ((m = k.match(/^ктп(\d.*)$/))) { a.add(m[1]); a.add("тп" + m[1]); }
+  if ((m = k.match(/^шунодорожная(-.*)$/))) ["дорожная", "шуно", "шд"].forEach((p) => a.add(p + m[1]));
+  return [...a];
+}
+async function poles(force = false) {
+  if (!force && PC && Date.now() - PC.at < 30e3) return PC;
+  const { data, error } = await SB.from("poles").select(PCOLS).limit(5000);
+  if (error) throw error;
+  const P = (data || []) as Pole[];
+  const idx = new Map<string, Pole>();
+  for (const p of P) for (const a of aliases(p.id)) { const o = idx.get(a); if (!o || (o.x && !p.x)) idx.set(a, p); }
+  PC = { at: Date.now(), P, idx };
+  return PC;
+}
+async function poleByUid(uid: string) {
+  const { data } = await SB.from("poles").select(PCOLS).eq("uid", uid).maybeSingle();
+  return data as Pole | null;
+}
+async function findPoles(text: string) {
+  const { idx } = await poles();
+  const t = norm(text);
+  const re = /(ктп|тп|шуно\s*дорожная|дорожная|шуно|шд)?\s*-?\s*(\d{1,3})?\s*-\s*(э2\s*-\s*)?(\d{1,3})(?!\d)/g;
+  const out: Pole[] = [];
+  const miss: string[] = [];
+  let m;
+  while ((m = re.exec(t))) {
+    if (!m[1] && !m[2]) continue;
+    const key = (m[1] || "").replace(/\s+/g, "") + (m[2] || "") + "-" + (m[3] ? "э2-" : "") + m[4];
+    const p = idx.get(key);
+    if (p) { if (!out.includes(p)) out.push(p); } else miss.push(m[0].trim());
+  }
+  return { found: out, miss };
+}
+const wd = (p: Pole, k: number) => (k == 4 ? (p.done ? p.date || "да" : "") : (p.w && p.w[String(k)]) || "");
+const isG = (p: Pole) => p.f == "G" || !!wd(p, 10);
+const tpn = (t: string) => (/^\d/.test(t || "") ? "ТП-" + t : t || "—");
+function visibleKeys(p: Pole, role: string) {
+  return WK.map(([k]) => k).filter((k) => {
+    if (k == 13) return !!wd(p, 13);
+    if (k == 10) return isG(p);
+    if (k == 7) return !!wd(p, 7);
+    if (k == 9) return role != "crew" || !!wd(p, 9);
+    if (k == 14) return role == "crew" || !!wd(p, 14);
+    return true;
+  });
+}
+const canEdit = (role: string, k: number) => role != "crew" || CREW_K.includes(k);
+function setW(p: Pole, k: number, on: boolean, d: string, crew: boolean) {
+  const w = { ...(p.w || {}) };
+  const upd: Record<string, unknown> = {};
+  if (k == 4) { upd.done = on; upd.date = on ? d : null; }
+  else {
+    if (on) w[String(k)] = d; else delete w[String(k)];
+    if (k == 6 && on && !w["12"]) w["12"] = d;
+    upd.w = w;
+  }
+  if (!crew) {
+    if (k == 10 && on) upd.f = "G";
+    if (k == 11 && on) upd.g = true;
+    if ((k == 12 || k == 6) && on && !(+p.kr)) upd.kr = 1;
+    if (k == 6) upd.sv = on ? Math.max(1, +p.kr || 1) : 0;
+  }
+  return upd;
+}
+async function photoCount(uid: string) {
+  const { count } = await SB.from("pole_photos").select("id", { count: "exact", head: true }).eq("uid", uid);
+  return count || 0;
+}
+function mapUrl(p: Pole, role: string) {
+  return MAP + (role == "crew" ? "montazh.html" : "redaktor.html") + "?p=" + encodeURIComponent(p.uid);
+}
+async function card(p: Pole, role: string) {
+  const kr = +p.kr ? (p.kr == 2 ? "кронштейн 2-рожк." : "кронштейн 1-рожк.") : "";
+  const head = [tpn(p.tp), p.t == "A" ? "анкерная" : "стандартная", (p.h || 8) + " м", isG(p) ? "грав. фундамент" : "", p.g ? "заземление" : "", kr].filter(Boolean).join(" · ");
+  const lines = [`<b>${esc(p.id)}</b>`, esc(head)];
+  if (p.x) lines.push("⛔ <b>Исключена из проекта</b>");
+  if (p.pp) lines.push("▫️ Предлагаемая опора");
+  lines.push("");
+  for (const k of visibleKeys(p, role)) { const v = wd(p, k); lines.push((v ? "✅ " : "⬜ ") + esc(WN[k]) + (v ? " — " + esc(dm(v)) : "")); }
+  if (p.note) lines.push("", "📝 " + esc(p.note));
+  const n = await photoCount(p.uid);
+  lines.push("", "📷 Фото: " + n + (p.ed ? " · последняя правка: " + esc(p.ed) : ""));
+  const kb: unknown[][] = [];
+  if (!p.x) {
+    const ks = visibleKeys(p, role).filter((k) => canEdit(role, k));
+    for (let i = 0; i < ks.length; i += 2) kb.push(ks.slice(i, i + 2).map((k) => ({ text: (wd(p, k) ? "✅ " : "⬜ ") + SH[k], callback_data: `w|${p.uid}|${k}` })));
+  }
+  kb.push([{ text: "📷 Добавить фото", callback_data: `f|${p.uid}` }, { text: "🗺 На карте", url: mapUrl(p, role) }]);
+  return { text: lines.join("\n"), reply_markup: { inline_keyboard: kb } };
+}
+
+// ---------- разбор текста ----------
+function works(text: string, role: string) {
+  const t = text.toLowerCase().replace(/ё/g, "е");
+  const ks = new Set<number>();
+  if (/заземл/.test(t)) ks.add(11);
+  else if (/котлован|бурен|бурил|забур/.test(t)) ks.add(1);
+  if (/закладн/.test(t)) ks.add(2);
+  if (/бетон/.test(t)) ks.add(3);
+  if (/грав/.test(t)) ks.add(10);
+  if (/цокол/.test(t)) ks.add(16);
+  if (/кроншт/.test(t)) ks.add(12);
+  if (/(^|[^а-я])сип|провод|протян/.test(t)) ks.add(5);
+  if (/светил|фонар/.test(t)) ks.add(6);
+  if (/забор/.test(t)) ks.add(7);
+  if (/демонт/.test(t)) ks.add(8);
+  if (/подрез|обрез|кронир|крон(?!ш)/.test(t)) ks.add(role == "crew" ? 14 : 9);
+  if (/вывоз|мусор|отход/.test(t)) ks.add(13);
+  if (/(установ|постав)\S*\s+опор|опор\S*\s+(установ|постав)|стойк/.test(t)) ks.add(4);
+  return [...ks];
+}
+function dateFrom(text: string) {
+  const t = text.toLowerCase();
+  if (/позавчера/.test(t)) return msk(-2);
+  if (/вчера/.test(t)) return msk(-1);
+  const m = t.match(/(?:^|[^\d])(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?(?!\d)/);
+  if (m) {
+    const y = m[3] ? (m[3].length == 2 ? "20" + m[3] : m[3]) : msk().slice(0, 4);
+    const d = `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    if (!isNaN(Date.parse(d))) return d;
+  }
+  return msk();
+}
+const isRemove = (t: string) => /(сним|снять|отмен|убер|убрат|удал)/i.test(t);
+
+// ---------- пользователи ----------
+type BU = { chat_id: number; ed: string | null; role: string; daily: boolean; tg_user: string | null; tg_name: string | null };
+async function getUser(id: number) {
+  const { data } = await SB.from("bot_users").select("*").eq("chat_id", id).maybeSingle();
+  return data as BU | null;
+}
+const approved = (u: BU | null) => !!u && OK_ROLES.includes(u.role) && !!u.ed;
+function nameKb() {
+  const rows = NAMES.map((n, i) => [{ text: n, callback_data: `reg|${i}` }]);
+  rows.push([{ text: "Монтажная бригада", callback_data: "reg|c" }]);
+  return { inline_keyboard: rows };
+}
+async function admins() {
+  const { data } = await SB.from("bot_users").select("chat_id").eq("role", "admin");
+  return (data || []).map((x: { chat_id: number }) => x.chat_id);
+}
+const HELP = `<b>Бот карты опор — Сортавала</b>
+
+• Напишите номер опоры — <code>ТП76-10</code> или <code>76-10</code> — получите карточку с кнопками работ.
+• Отметить сразу: <code>ТП76-10, ТП76-9 светильник</code> (можно «вчера» или дату <code>28.11</code>). Снять: <code>ТП76-10 снять светильник</code>.
+• Фото: отправьте фото с подписью <code>ТП76-10</code> (для кронирования — <code>ТП76-10 кроны до</code> / <code>после</code>).
+• Геопозиция 📎 → ближайшие опоры.
+• /today — сводка за сегодня (<code>/today 28.11</code> — за дату)
+• /total — общее выполнение
+• /sub — вкл/выкл вечернюю сводку`;
+
+// ---------- сводки ----------
+async function daySummary(day: string) {
+  const { P } = await poles(true);
+  const from = new Date(day + "T00:00:00+03:00").toISOString();
+  const to = new Date(new Date(day + "T00:00:00+03:00").getTime() + 86400e3).toISOString();
+  const { data: H } = await SB.from("history").select("uid,old,new,ed,ts").gte("ts", from).lt("ts", to).order("ts").limit(10000);
+  const who = new Map<string, string>();
+  for (const h of (H || []) as { uid: string; old: Pole | null; new: Pole | null; ed: string | null }[]) {
+    if (!h.new) continue;
+    for (const [k] of WK) {
+      const nv = k == 4 ? (h.new.done ? h.new.date : "") : h.new.w?.[String(k)];
+      const ov = k == 4 ? (h.old?.done ? h.old?.date : "") : h.old?.w?.[String(k)];
+      if (nv && nv != ov) who.set(h.uid + "|" + k, h.ed || "—");
+    }
+  }
+  const per = new Map<number, Pole[]>();
+  const byEd = new Map<string, Map<number, number>>();
+  for (const p of P) {
+    if (p.x) continue;
+    for (const [k] of WK) {
+      if (wd(p, k) != day) continue;
+      if (!per.has(k)) per.set(k, []);
+      per.get(k)!.push(p);
+      const e = who.get(p.uid + "|" + k) || p.ed || "—";
+      if (!byEd.has(e)) byEd.set(e, new Map());
+      const m = byEd.get(e)!;
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+  }
+  if (!per.size) return `📊 <b>Сводка за ${dmy(day)}</b>\n\nОтметок работ за этот день нет.`;
+  const L = [`📊 <b>Сводка за ${dmy(day)}</b>`, ""];
+  for (const [k] of WK) {
+    const a = per.get(k);
+    if (!a) continue;
+    let s = `• ${esc(WN[k])} — <b>${a.length}</b>`;
+    if (k == 6) s += ` (светильников ${a.reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0)})`;
+    if (k == 12) s += ` (1-рожк. ${a.filter((p) => +p.kr != 2).length}, 2-рожк. ${a.filter((p) => +p.kr == 2).length})`;
+    const tps = [...new Set(a.map((p) => tpn(p.tp)))];
+    s += `\n   <i>${esc(tps.slice(0, 8).join(", "))}${tps.length > 8 ? " и др." : ""}</i>`;
+    L.push(s);
+  }
+  L.push("", "<b>Кто отметил:</b>");
+  for (const [e, m] of byEd) L.push(`• ${esc(e)}: ` + [...m].map(([k, n]) => `${SH[k].toLowerCase()} ${n}`).join(", "));
+  return L.join("\n");
+}
+async function totalSummary() {
+  const { P } = await poles(true);
+  const S = P.filter((p) => !p.x && !p.pp && !isG(p));
+  const cnt = (k: number, a = S) => a.filter((p) => wd(p, k)).length;
+  const lamps = S.filter((p) => wd(p, 6)).reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0);
+  const G = S.filter((p) => p.g);
+  const L = [`📈 <b>Общее выполнение (этап 1) на ${dmy(msk())}</b>`, "",
+    `• Опоры установлены: <b>${cnt(4)}</b> из ${S.length}`,
+    `• Цоколи: <b>${cnt(16)}</b> из ${S.length}`,
+    `• Кронштейны: <b>${cnt(12)}</b> из ${S.filter((p) => +p.kr).length}`,
+    `• Светильники: <b>${lamps}</b> из ${S.reduce((x, p) => x + (+p.kr == 2 ? 2 : +p.kr ? 1 : 0), 0)} (на ${cnt(6)} опорах)`,
+    `• СИП протянут: <b>${cnt(5)}</b> опор`,
+    `• Заземление: <b>${cnt(11, G)}</b> из ${G.length}`,
+    `• Кронирование: ${cnt(9) + cnt(14)} опор`];
+  return L.join("\n");
+}
+
+// ---------- фото ----------
+async function savePhoto(uid: string, fileId: string, k: number, kind: string, ed: string, mime = "image/jpeg") {
+  const f = await tg("getFile", { file_id: fileId });
+  if (!f.ok) throw new Error("Telegram не отдал файл");
+  const r = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${f.result.file_path}`);
+  if (!r.ok) throw new Error("не удалось скачать фото");
+  const buf = new Uint8Array(await r.arrayBuffer());
+  const ext = mime == "image/png" ? "png" : "jpg";
+  const path = `${uid.replace(/[^\w-]/g, "_")}/${k}/${kind}/${msk()}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+  const up = await SB.storage.from("pole-photos").upload(path, buf, { contentType: mime, upsert: false });
+  if (up.error) throw up.error;
+  const ins = await SB.from("pole_photos").insert({ uid, k, kind, path, ed });
+  if (ins.error) throw ins.error;
+}
+function photoKind(text: string, role: string) {
+  const t = (text || "").toLowerCase();
+  const ks = works(t, role);
+  const k = ks.includes(14) ? 14 : ks.includes(9) ? 9 : 0;
+  const kind = /(^|[^а-я])до([^а-я]|$)/.test(t) ? "before" : "after";
+  return { k, kind };
+}
+async function pend(chat: number, kind: string, minutes: number) {
+  const since = new Date(Date.now() - minutes * 60e3).toISOString();
+  const { data } = await SB.from("bot_pending").select("*").eq("chat_id", chat).eq("kind", kind).gte("created_at", since).order("created_at", { ascending: false });
+  return (data || []) as { id: number; payload: Record<string, any> }[];
+}
+
+// ---------- обработчики ----------
+async function onMessage(msg: any) {
+  const chat = msg.chat.id;
+  const from = msg.from || {};
+  const text: string = msg.text || msg.caption || "";
+  let u = await getUser(from.id);
+
+  if (/^\/admin\b/.test(text)) {
+    const code = text.split(/\s+/)[1] || "";
+    if (!code || code != (await cfg("admin_code"))) return send(chat, "Неверный код.");
+    await SB.from("bot_users").upsert({ chat_id: from.id, tg_user: from.username || null, tg_name: [from.first_name, from.last_name].filter(Boolean).join(" "), role: "admin", ed: u?.ed || null });
+    u = await getUser(from.id);
+    if (!u?.ed) return send(chat, "Вы администратор бота. Выберите, от чьего имени будут ваши отметки:", { reply_markup: nameKb() });
+    return send(chat, "Вы администратор бота.\n\n" + HELP);
+  }
+  if (!approved(u)) {
+    if (!u) await SB.from("bot_users").insert({ chat_id: from.id, tg_user: from.username || null, tg_name: [from.first_name, from.last_name].filter(Boolean).join(" "), role: "pending" });
+    if (u?.role == "blocked") return send(chat, "Доступ к боту закрыт.");
+    if (u?.ed && u.role == "pending") return send(chat, `Заявка «${esc(u.ed)}» отправлена, ждите подтверждения.`);
+    return send(chat, "Бот карты опор «Сортавала». Кто вы?", { reply_markup: nameKb() });
+  }
+  const role = u!.role, ed = u!.ed!;
+
+  if (/^\/(start|help)/.test(text)) return send(chat, HELP);
+  if (/^\/sub/.test(text)) {
+    await SB.from("bot_users").update({ daily: !u!.daily }).eq("chat_id", from.id);
+    return send(chat, !u!.daily ? "Вечерняя сводка включена (около 20:30)." : "Вечерняя сводка выключена.");
+  }
+  if (/^\/today|^(сводка|сегодня)\b/i.test(text)) return sendLong(chat, await daySummary(/\d/.test(text) ? dateFrom(text) : msk()));
+  if (/^\/total|^итого\b/i.test(text)) return send(chat, await totalSummary());
+  if (/^\/users/.test(text) && role == "admin") {
+    const { data } = await SB.from("bot_users").select("*").order("created_at");
+    return send(chat, (data || []).map((x: BU) => `${x.chat_id} · ${esc(x.ed || "—")} · ${x.role}${x.tg_user ? " · @" + esc(x.tg_user) : ""}`).join("\n") || "пусто");
+  }
+
+  // геопозиция → ближайшие опоры
+  if (msg.location) {
+    const { P } = await poles();
+    const { latitude: la, longitude: lo } = msg.location;
+    const K1 = 111320 * Math.cos((la * Math.PI) / 180), K2 = 110950;
+    const near = P.filter((p) => !p.x).map((p) => ({ p, d: Math.hypot((p.lat - la) * K2, (p.lon - lo) * K1) })).sort((a, b) => a.d - b.d).slice(0, 6);
+    return send(chat, "Ближайшие опоры:", { reply_markup: { inline_keyboard: near.map(({ p, d }) => [{ text: `${p.id} · ${Math.round(d)} м · ${visibleKeys(p, role).filter((k) => wd(p, k)).length} работ`, callback_data: `c|${p.uid}` }]) } });
+  }
+
+  // фото
+  const photo = msg.photo ? msg.photo[msg.photo.length - 1] : (msg.document && /^image\//.test(msg.document.mime_type || "") ? msg.document : null);
+  if (msg.document && !photo) return send(chat, "Это не изображение.");
+  if (photo) {
+    const mime = msg.document ? msg.document.mime_type : "image/jpeg";
+    if (/hei[cf]/i.test(mime)) return send(chat, "Формат HEIC не поддерживается — отправьте как обычное фото, не файлом.");
+    let { found } = text ? await findPoles(text) : { found: [] as Pole[] };
+    let pk = photoKind(text, role);
+    const mg = msg.media_group_id;
+    if (!found.length && mg) {
+      const g = (await pend(chat, "mg", 10)).find((x) => x.payload.mg == mg);
+      if (g) { const p = await poleByUid(g.payload.uid); if (p) { found = [p]; pk = { k: g.payload.k, kind: g.payload.kind }; } }
+    }
+    if (!found.length) {
+      const t = (await pend(chat, "photo_target", 30))[0];
+      if (t) { const p = await poleByUid(t.payload.uid); if (p) { found = [p]; if (!text) pk = { k: t.payload.k ?? 0, kind: t.payload.kind || "after" }; } }
+    }
+    if (!found.length) {
+      const prev = mg ? (await pend(chat, "photo_wait", 10)).some((x) => x.payload.mg == mg) : false;
+      await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_wait", payload: { file_id: photo.file_id, mime, mg: mg || null, ...pk } });
+      if (!prev) return send(chat, "К какой опоре это фото? Напишите номер, например <code>ТП76-10</code>.");
+      return;
+    }
+    const p = found[0];
+    if (mg) await SB.from("bot_pending").insert({ chat_id: chat, kind: "mg", payload: { mg, uid: p.uid, ...pk } });
+    try { await savePhoto(p.uid, photo.file_id, pk.k, pk.kind, ed, mime); } catch (e) { return send(chat, "Фото не сохранено: " + esc((e as Error).message || e)); }
+    if (mg && (await pend(chat, "mg", 10)).filter((x) => x.payload.mg == mg).length > 1) return;
+    return send(chat, `📷 Фото добавлено к <b>${esc(p.id)}</b>${pk.k ? " (кронирование, " + (pk.kind == "before" ? "до" : "после") + ")" : ""}.`, { reply_markup: { inline_keyboard: [[{ text: "Открыть карточку", callback_data: `c|${p.uid}` }]] } });
+  }
+
+  if (!text.trim()) return;
+  const { found, miss } = await findPoles(text);
+
+  // ожидающие фото без опоры
+  const waiting = found.length ? await pend(chat, "photo_wait", 30) : [];
+  if (waiting.length) {
+    const p = found[0];
+    let ok = 0;
+    for (const w of waiting.reverse()) { try { await savePhoto(p.uid, w.payload.file_id, w.payload.k || 0, w.payload.kind || "after", ed, w.payload.mime || "image/jpeg"); ok++; } catch (_) { /* */ } }
+    await SB.from("bot_pending").delete().in("id", waiting.map((w) => w.id));
+    await send(chat, `📷 Добавлено фото к <b>${esc(p.id)}</b>: ${ok}.`);
+    if (found.length == 1 && !works(text, role).length) return;
+  }
+
+  if (!found.length) {
+    if (miss.length) return send(chat, "Не нашёл опору: " + esc(miss.join(", ")) + ". Проверьте номер.");
+    return send(chat, HELP);
+  }
+  const ks = works(text, role);
+  if (!ks.length) {
+    for (const p of found.slice(0, 5)) { const c = await card(p, role); await send(chat, c.text, { reply_markup: c.reply_markup }); }
+    if (found.length > 5) await send(chat, "Показаны первые 5 опор из " + found.length + ". Остальные: " + esc(found.slice(5).map((p) => p.id).join(", ")));
+    return;
+  }
+  const on = !isRemove(text), day = dateFrom(text);
+  const bad = ks.filter((k) => !canEdit(role, k));
+  const ks2 = ks.filter((k) => canEdit(role, k));
+  if (!ks2.length) return send(chat, "Бригада может отмечать только: СИП, светильник, кронштейн, котлован заземления, подрезку крон.");
+  const list = found.filter((p) => !p.x);
+  const { data: pd } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "mark", payload: { uids: list.map((p) => p.uid), keys: ks2, on, day } }).select("id").single();
+  const lines = [(on ? "Отметить" : "Снять") + ` <b>${ks2.map((k) => esc(WN[k])).join(", ")}</b>` + (on ? ` датой <b>${dmy(day)}</b>` : "") + ` на ${list.length} опор(ах):`, esc(list.map((p) => p.id).join(", "))];
+  if (found.length > list.length) lines.push("⛔ исключённые пропущены: " + esc(found.filter((p) => p.x).map((p) => p.id).join(", ")));
+  if (miss.length) lines.push("❓ не найдены: " + esc(miss.join(", ")));
+  if (bad.length) lines.push("⚠️ бригаде недоступно: " + esc(bad.map((k) => WN[k]).join(", ")));
+  if (on && ks2.includes(6)) lines.push("ℹ️ Где кронштейн не отмечен, он будет отмечен той же датой.");
+  lines.push("", "Отметки пойдут от имени «" + esc(ed) + "».");
+  return send(chat, lines.join("\n"), { reply_markup: { inline_keyboard: [[{ text: "✅ Да", callback_data: `y|${pd!.id}` }, { text: "❌ Нет", callback_data: `n|${pd!.id}` }]] } });
+}
+
+async function applyMark(uids: string[], keys: number[], on: boolean, day: string, role: string, ed: string) {
+  const res: string[] = [];
+  let n = 0;
+  for (const uid of uids) {
+    let p = await poleByUid(uid);
+    if (!p || p.x) continue;
+    const done: string[] = [];
+    for (const k of keys) {
+      if (!canEdit(role, k)) continue;
+      const has = !!wd(p, k);
+      if (on && has) { done.push(SH[k] + " (уже " + dm(wd(p, k)) + ")"); continue; }
+      if (!on && !has) continue;
+      const upd = { ...setW(p, k, on, day, role == "crew"), ed };
+      const { data, error } = await SB.from("poles").update(upd).eq("uid", uid).select(PCOLS).single();
+      if (error) { done.push(SH[k] + " — ошибка"); continue; }
+      p = data as Pole;
+      done.push(SH[k]);
+      n++;
+    }
+    if (done.length) res.push(`${p!.id}: ${done.join(", ")}`);
+  }
+  PC = null;
+  return { n, res };
+}
+
+async function onCallback(q: any) {
+  const chat = q.message?.chat?.id;
+  const from = q.from;
+  const [a, b, c] = String(q.data || "").split("|");
+  const ack = (text = "") => tg("answerCallbackQuery", { callback_query_id: q.id, text });
+  let u = await getUser(from.id);
+
+  if (a == "reg") {
+    const name = b == "c" ? CREW : NAMES[+b];
+    if (!name) return ack();
+    if (!u) { await SB.from("bot_users").insert({ chat_id: from.id, tg_user: from.username || null, tg_name: [from.first_name, from.last_name].filter(Boolean).join(" "), role: "pending", ed: name }); u = await getUser(from.id); }
+    if (u!.role == "admin") { await SB.from("bot_users").update({ ed: name }).eq("chat_id", from.id); await ack(); return send(chat, `Отметки будут от имени «${esc(name)}».\n\n` + HELP); }
+    if (OK_ROLES.includes(u!.role)) { await ack(); return send(chat, "Вы уже зарегистрированы как «" + esc(u!.ed) + "»."); }
+    await SB.from("bot_users").update({ ed: name, role: "pending" }).eq("chat_id", from.id);
+    const ad = await admins();
+    const who = [from.first_name, from.last_name].filter(Boolean).join(" ") + (from.username ? " @" + from.username : "");
+    for (const id of ad) await send(id, `🔔 Запрос доступа: <b>${esc(who)}</b> — как «${esc(name)}»`, { reply_markup: { inline_keyboard: [[{ text: "✅ Одобрить", callback_data: `a|${from.id}|ok` }, { text: "⛔ Отклонить", callback_data: `a|${from.id}|no` }]] } });
+    await ack();
+    return send(chat, ad.length ? `Заявка «${esc(name)}» отправлена администратору. Как подтвердят — бот напишет.` : `Заявка «${esc(name)}» сохранена. Администратор ещё не назначен.`);
+  }
+  if (!approved(u)) { await ack("Нет доступа"); return; }
+  const role = u!.role, ed = u!.ed!;
+
+  if (a == "a" && role == "admin") {
+    const t = await getUser(+b);
+    if (!t) return ack("Не найден");
+    if (c == "ok") {
+      const r = t.ed == CREW ? "crew" : "user";
+      await SB.from("bot_users").update({ role: r }).eq("chat_id", t.chat_id);
+      await send(t.chat_id, `✅ Доступ открыт. Ваши отметки — от имени «${esc(t.ed)}».\n\n` + HELP);
+      await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: `✅ Одобрено: ${t.tg_name || t.chat_id} — «${t.ed}»` });
+    } else {
+      await SB.from("bot_users").update({ role: "blocked" }).eq("chat_id", t.chat_id);
+      await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: `⛔ Отклонено: ${t.tg_name || t.chat_id}` });
+    }
+    return ack();
+  }
+  if (a == "c") {
+    const p = await poleByUid(b);
+    await ack();
+    if (!p) return send(chat, "Опора не найдена.");
+    const cd = await card(p, role);
+    return send(chat, cd.text, { reply_markup: cd.reply_markup });
+  }
+  if (a == "f") {
+    const p = await poleByUid(b);
+    if (!p) return ack("Опора не найдена");
+    await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_target", payload: { uid: p.uid, k: 0, kind: "after" } });
+    await ack();
+    return send(chat, `Пришлите фото для <b>${esc(p.id)}</b> (в течение 30 минут). Для кронирования подпишите «кроны до» или «кроны после».`);
+  }
+  if (a == "w") {
+    const k = +c;
+    let p = await poleByUid(b);
+    if (!p) return ack("Опора не найдена");
+    if (p.x) return ack("Опора исключена");
+    if (!canEdit(role, k)) return ack("Бригаде эта работа недоступна");
+    if (wd(p, k)) {
+      await ack();
+      return send(chat, `Снять отметку «${esc(WN[k])}» (${esc(dm(wd(p, k)))}) с <b>${esc(p.id)}</b>?`, { reply_markup: { inline_keyboard: [[{ text: "Да, снять", callback_data: `r|${p.uid}|${k}` }, { text: "Нет", callback_data: "n|0" }]] } });
+    }
+    const r = await applyMark([p.uid], [k], true, msk(), role, ed);
+    p = await poleByUid(b);
+    const cd = await card(p!, role);
+    await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: cd.text, parse_mode: "HTML", reply_markup: cd.reply_markup, disable_web_page_preview: true });
+    return ack(r.n ? `✅ ${SH[k]} — ${dm(msk())}` + (k == 6 ? " (и кронштейн)" : "") : "Без изменений");
+  }
+  if (a == "r") {
+    const k = +c;
+    const r = await applyMark([b], [k], false, msk(), role, ed);
+    await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: r.n ? `Снято: ${r.res.join("; ")}` : "Отметки не было." });
+    return ack();
+  }
+  if (a == "y" || a == "n") {
+    const { data: pd } = await SB.from("bot_pending").select("*").eq("id", +b).eq("chat_id", chat).maybeSingle();
+    if (a == "n") { if (pd) await SB.from("bot_pending").delete().eq("id", pd.id); await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: "Отменено." }); return ack(); }
+    if (!pd) { await ack("Уже выполнено или устарело"); return; }
+    await SB.from("bot_pending").delete().eq("id", pd.id);
+    const { uids, keys, on, day } = pd.payload;
+    const r = await applyMark(uids, keys, on, day, role, ed);
+    await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, parse_mode: "HTML", text: (on ? `✅ Отмечено (${dmy(day)}), изменений: ${r.n}` : `↩️ Снято отметок: ${r.n}`) + "\n" + esc(r.res.join("\n")).slice(0, 3500) });
+    return ack();
+  }
+  return ack();
+}
+
+async function cron() {
+  const text = await daySummary(msk());
+  const { data } = await SB.from("bot_users").select("chat_id").eq("daily", true).in("role", OK_ROLES);
+  for (const x of data || []) await sendLong(x.chat_id, text);
+  return (data || []).length;
+}
+
+Deno.serve(async (req) => {
+  const url = new URL(req.url);
+  try {
+    if (!TOKEN) return new Response("TELEGRAM_BOT_TOKEN не задан в секретах Supabase", { status: 500 });
+    const secret = (await sha(TOKEN)).slice(0, 48);
+    const setup = url.searchParams.get("setup");
+    if (setup) {
+      if (setup != (await cfg("admin_code"))) return new Response("bad code", { status: 403 });
+      const wh = await tg("setWebhook", { url: FN_URL, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
+      await tg("setMyCommands", { commands: [{ command: "today", description: "Сводка за сегодня" }, { command: "total", description: "Общее выполнение" }, { command: "sub", description: "Вечерняя сводка вкл/выкл" }, { command: "help", description: "Как пользоваться" }] });
+      const me = await tg("getMe", {});
+      return new Response(JSON.stringify({ webhook: wh, bot: me.result?.username }, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8" } });
+    }
+    const ck = url.searchParams.get("cron");
+    if (ck) {
+      if (ck != (await cfg("cron_key"))) return new Response("bad key", { status: 403 });
+      return new Response("sent " + (await cron()));
+    }
+    if (req.method != "POST" || req.headers.get("x-telegram-bot-api-secret-token") != secret) return new Response("ok");
+    const upd = await req.json();
+    if (upd.message) await onMessage(upd.message);
+    else if (upd.callback_query) await onCallback(upd.callback_query);
+    // чистка старых ожиданий
+    if (Math.random() < 0.05) await SB.from("bot_pending").delete().lt("created_at", new Date(Date.now() - 86400e3).toISOString());
+  } catch (e) {
+    console.log("error", (e as Error)?.stack || e);
+  }
+  return new Response("ok");
+});
