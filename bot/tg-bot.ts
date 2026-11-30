@@ -240,7 +240,7 @@ async function daySummary(day: string) {
       const e = who.get(p.uid + "|" + k) || p.ed || "—";
       if (!byEd.has(e)) byEd.set(e, new Map());
       const m = byEd.get(e)!;
-      m.set(k, (m.get(k) || 0) + 1);
+      m.set(k, (m.get(k) || 0) + (k == 6 ? (+p.kr == 2 ? 2 : 1) : 1));
     }
   }
   if (!per.size) return `📊 <b>Сводка за ${dmy(day)}</b>\n\nОтметок работ за этот день нет.`;
@@ -248,8 +248,8 @@ async function daySummary(day: string) {
   for (const [k] of WK) {
     const a = per.get(k);
     if (!a) continue;
-    let s = `• ${esc(WN[k])} — <b>${a.length}</b>`;
-    if (k == 6) s += ` (светильников ${a.reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0)})`;
+    const nl = a.reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0), on = a.length % 10 == 1 && a.length % 100 != 11 ? "опоре" : "опорах";
+    let s = k == 6 ? `• Установлено светильников — <b>${nl}</b> (на ${a.length} ${on})` : `• ${esc(WN[k])} — <b>${a.length}</b>`;
     if (k == 12) s += ` (1-рожк. ${a.filter((p) => +p.kr != 2).length}, 2-рожк. ${a.filter((p) => +p.kr == 2).length})`;
     const tps = [...new Set(a.map((p) => tpn(p.tp)))];
     s += `\n   <i>${esc(tps.slice(0, 8).join(", "))}${tps.length > 8 ? " и др." : ""}</i>`;
