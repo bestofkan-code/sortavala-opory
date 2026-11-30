@@ -2025,5 +2025,5 @@ setTimeout(load,0);
 })();</script>
 
 <script>/*DEEPLINK ?p=<uid|id> — открыть опору (ссылки из Telegram-бота)*/(function(){var q=new URLSearchParams(location.search).get('p');if(!q)return;var n=0,t=setInterval(function(){n++;try{if(typeof P!=='undefined'&&P&&P.length&&typeof map!=='undefined'){var p=P.find(function(x){return x.uid==q||x.id==q});if(p){clearInterval(t);map.setView([p.lat,p.lon],18);setTimeout(function(){try{L.popup(PO()).setLatLng([p.lat,p.lon]).setContent(popup(p)).openOn(map)}catch(e){}},500)}}}catch(e){}if(n>80)clearInterval(t)},500)})();</script>
-<script src="lib/phone.js?v=5"></script>
+<script src="lib/phone.js?v=6"></script>
 </body></html>
