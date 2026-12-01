@@ -1212,7 +1212,7 @@ ln(sx+135*u,sy+20*u,sx+SW,sy+20*u,TN);ln(sx+135*u,sy+25*u,sx+SW,sy+25*u,TK);ln(s
 g.textBaseline='middle';const hz=2.5*u;[['Изм.',5],['Кол.уч',15],['Лист',25],['№ док.',35],['Подп.',47.5],['Дата',60]].forEach(([t,c])=>T(t,sx+c*u,sy+5.5*r5,hz,'center'));
 [['Разраб.',6],['Пров.',7],['Н.контр.',9],['ГИП',10]].forEach(([t,r])=>T(t,sx+1*u,sy+(r+.5)*r5,hz,'left'));
 if(!o.km)T('КАР/00230/26',sx+100*u,sy+7.5*u,5*u,'center');
-[['Стадия',142.5],['Лист',157.5],['Листов',175]].forEach(([t,c])=>T(t,sx+c*u,sy+17.5*u,hz,'center'));[['Р',142.5],['1',157.5],['1',175]].forEach(([t,c])=>T(t,sx+c*u,sy+22.5*u,3*u,'center'));
+[['Стадия',142.5],['Лист',157.5],['Листов',175]].forEach(([t,c])=>T(t,sx+c*u,sy+17.5*u,hz,'center'));[['Р',142.5],[String(o.sheet||1),157.5],[String(o.sheets||1),175]].forEach(([t,c])=>T(t,sx+c*u,sy+22.5*u,3*u,'center'));
 g.font=`${3.4*u}px ${F}`;let L1=wrap('Модернизация (капитальный ремонт) уличного освещения г. Сортавала (1 этап)',66*u);L1.forEach((l,i)=>T(l,sx+100*u,sy+27.5*u+(i-(L1.length-1)/2)*4.6*u,3.4*u,'center'));
 g.font=`${3.2*u}px ${F}`;let L2=wrap(o.km?KMT[o.km][1]:'План-схема участка работ: опоры, кронштейны, СИП-4 4×25',66*u);L2.forEach((l,i)=>T(l,sx+100*u,sy+47.5*u+(i-(L2.length-1)/2)*4.4*u,3.2*u,'center'));
 g.textBaseline='alphabetic';}window.DPK=false;
@@ -1862,5 +1862,5 @@ setTimeout(load,0);
 })();</script>
 
 <script>/*DEEPLINK ?p=<uid|id> — открыть опору (ссылки из Telegram-бота)*/(function(){var q=new URLSearchParams(location.search).get('p');if(!q)return;var n=0,t=setInterval(function(){n++;try{if(typeof P!=='undefined'&&P&&P.length&&typeof map!=='undefined'){var p=P.find(function(x){return x.uid==q||x.id==q});if(p){clearInterval(t);map.setView([p.lat,p.lon],18);setTimeout(function(){try{L.popup(PO()).setLatLng([p.lat,p.lon]).setContent(popup(p)).openOn(map)}catch(e){}},500)}}}catch(e){}if(n>80)clearInterval(t)},500)})();</script>
-<script src="lib/phone.js?v=6"></script><script src="lib/area.js?v=2"></script><script src="lib/plan.js?v=3"></script><script src="lib/plan-pdf.js?v=1"></script>
+<script src="lib/phone.js?v=6"></script><script src="lib/area.js?v=2"></script><script src="lib/plan.js?v=3"></script><script src="lib/plan-pdf.js?v=2"></script>
 </body></html>
