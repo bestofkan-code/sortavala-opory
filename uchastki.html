@@ -229,7 +229,7 @@ var GZF=0;try{GZF=+(localStorage.getItem(KEY+'_gzf')||0)||0;if(GZF<0||GZF>3)GZF=
 function gzEl(p){return !!p.g&&!p.x&&!p.pp&&!isG(p)}
 function gzDn(p){return wdone(p,11)||wdone(p,15)}function gzOk(p){return gzEl(p)&&!gzDn(p)}function gzDone(p){return gzEl(p)&&gzDn(p)}function gzPass(p){return GZF==1?gzOk(p):GZF==2?gzDone(p):gzEl(p)}
 function gzUI(){const b=$('gzb');if(!b)return;b.querySelectorAll('button[data-gz]').forEach(x=>{const on=+x.dataset.gz==GZF;x.style.background=on?'#65a30d':'';x.style.color=on?'#fff':''});const E=P.filter(p=>gzEl(p)&&tpOk(p)),d=E.filter(gzDn).length;$('gzs').innerHTML='выполнено <b>'+d+'</b> из '+E.length+' · осталось <b>'+(E.length-d)+'</b>'+(GZF?' · <a href="#" data-gz="0">показать все опоры</a>':'')}
-function vis(p){return (!GZF||gzPass(p))&&ftyOk(p)&&visB(p)&&(!VKF||vkOk(p))&&(!RZF||rzOk(p))&&(!NB||nbOk(p))&&(!GY||gyOk(p))&&(!NK||nkOk(p))&&(!VS||vsOk(p))}function visB(p){return tpOk(p)&&sqVis(p)&&!(HG&&isG(p))&&(!FJ||!!p.js)&&wmatch(p)&&(p.x?$('fx').checked:(p.done?$('fd').checked:$('fr').checked))}
+function vis(p){return (!GZF||gzPass(p))&&ftyOk(p)&&visB(p)&&(!VKF||vkOk(p))&&(!RZF||rzOk(p))&&(!NB||nbOk(p))&&(!GY||gyOk(p))&&(!NK||nkOk(p))&&(!SCF||scOk(p))&&(!VS||vsOk(p))}function visB(p){return tpOk(p)&&sqVis(p)&&!(HG&&isG(p))&&(!FJ||!!p.js)&&wmatch(p)&&(p.x?$('fx').checked:(p.done?$('fd').checked:$('fr').checked))}
 function upd(p){if(!p.g&&p.w&&p.w[11])p.g=true;const m=mk.get(p);m.setIcon(icon(p));m.setOpacity(sqOp(p));vis(p)?lg.addLayer(m):lg.removeLayer(m);m.setTooltipContent(tt(p))}
 
 /* ---- режим «Смена ТП» ---- */
@@ -1046,6 +1046,14 @@ var VKF=false;try{VKF=localStorage.getItem(KEY+'_vkf')==='1'}catch(e){}
 function vkOk(p){return !!p.vk&&!p.x}
 function vkUI(){const b=$('vkb');if(!b)return;b.style.background=VKF?'#c026d3':'';b.style.color=VKF?'#fff':'';b.textContent=VKF?'Показан только ввод КЛ ✕':'Только ввод КЛ';const L2=P.filter(p=>vkOk(p)&&tpOk(p)),n=L2.length,d=L2.filter(p=>p.done).length;$('vks').innerHTML='опоры с люком и бронекабелем от ТП: <b>'+n+'</b>'+(n?', установлено '+d:'')}
 $('vkb').onclick=()=>{VKF=!VKF;try{localStorage.setItem(KEY+'_vkf',VKF?'1':'0')}catch(e){}vkUI();P.forEach(upd);numLabels();if(VKF){const L2=P.filter(p=>vkOk(p)&&tpOk(p));if(L2.length)map.fitBounds(L.latLngBounds(L2.map(p=>[p.lat,p.lon])).pad(.15),{maxZoom:17});else toast('Опор с вводом КЛ нет')}};setTimeout(vkUI,0);
+var SCF=0;try{SCF=+localStorage.getItem(KEY+'_scf')||0}catch(e){}
+function scS(p){return wdone(p,5)}function scC(p){return wdone(p,17)||wdone(p,18)}
+function scOk(p){if(p.x||isG(p)||!scS(p))return false;return SCF==1?!scC(p):scC(p)}
+function scUI(){const a=$('scb1'),b=$('scb2');if(!a)return;[[a,1,'#dc2626'],[b,2,'#16a34a']].forEach(([e,k,c])=>{e.style.background=SCF==k?c:'';e.style.color=SCF==k?'#fff':'';e.style.borderColor=c});const B=P.filter(p=>!p.x&&!isG(p)&&tpOk(p)&&scS(p)),n1=B.filter(p=>!scC(p)),n2=B.length-n1.length,nl=n1.filter(p=>!wdone(p,6)).length;$('scs').innerHTML='не подключены: <b>'+n1.length+'</b>'+(nl?' (из них без светильника '+nl+')':'')+' · подключены: <b>'+n2+'</b>'+(SCF?' · <a href="#" id="scx">показать все</a>':'');const x=$('scx');if(x)x.onclick=e=>{e.preventDefault();scSet(0)}}
+function scSet(k){SCF=SCF==k?0:k;try{localStorage.setItem(KEY+'_scf',String(SCF))}catch(e){}scUI();P.forEach(upd);try{numLabels()}catch(e){}if(SCF){const L2=P.filter(p=>scOk(p)&&tpOk(p));if(L2.length)map.fitBounds(L.latLngBounds(L2.map(p=>[p.lat,p.lon])).pad(.15),{maxZoom:17});else toast('Таких опор нет')}}
+{const w=$('wf');if(w){const d=document.createElement('div');d.className='r';d.id='scr';d.style.cssText='flex-wrap:wrap;gap:4px;align-items:center';d.innerHTML='<b style="font-size:12px;width:100%">Подключение светильников к СИП</b><button id="scb1" style="border:1px solid">СИП есть, светильники НЕ подключены</button><button id="scb2" style="border:1px solid">СИП есть, светильники подключены</button><small id="scs" style="width:100%"></small>';const after=$('wfn')||w;after.parentNode.insertBefore(d,after.nextSibling);$('scb1').onclick=()=>scSet(1);$('scb2').onclick=()=>scSet(2)}}
+setTimeout(scUI,0);{const _st3=stats;stats=function(){const r=_st3.apply(this,arguments);try{scUI()}catch(e){}return r}}
+
 {const _st2=stats;stats=function(){const r=_st2.apply(this,arguments);try{rzUI()}catch(e){}try{vkUI()}catch(e){}return r}}
 
 {const _st=stats;stats=function(){const r=_st.apply(this,arguments);try{nbUI();gyUI();nkUI();vfUI()}catch(e){}return r}}
