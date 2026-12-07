@@ -2,6 +2,8 @@
 // Supabase Edge Function «tg-bot». Секрет TELEGRAM_BOT_TOKEN задаётся в настройках Supabase (Edge Functions → Secrets).
 // Webhook: GET <url>?setup=<admin_code из bot_config>. Вечерняя сводка: <url>?cron=<cron_key из bot_config>.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import * as XLSX from "npm:xlsx@0.18.5";
+import SIP_EDGES from "./sip_edges.json" with { type: "json" };
 
 const TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
 const SURL = Deno.env.get("SUPABASE_URL") || "";
@@ -12,10 +14,13 @@ const MAP = "https://bestofkan-code.github.io/sortavala-opory/";
 
 const NAMES = ["Иль", "Женя", "Леонид", "Никита"];
 const CREW = "Начальник участка";
-const WK: [number, string][] = [[1, "Забурен котлован"], [11, "Котлован заземления"], [2, "Установлена закладная"], [3, "Забетонирована"], [10, "Гравитационный фундамент"], [4, "Установлена опора"], [16, "Установлен цоколь"], [12, "Установлен кронштейн"], [5, "Протянут СИП"], [6, "Установлен светильник"], [7, "Демонтаж забора"], [8, "Демонтаж старой опоры"], [9, "Подрезка крон деревьев"], [14, "Подрезка крон (бригада)"], [13, "Вывоз отходов"]];
+const WK: [number, string][] = [[1, "Забурен котлован"], [11, "Котлован заземления"], [2, "Установлена закладная"], [3, "Забетонирована"], [10, "Гравитационный фундамент"], [4, "Установлена опора"], [16, "Установлен цоколь"], [12, "Установлен кронштейн"], [5, "Протянут СИП"], [6, "Установлен светильник"], [7, "Демонтаж забора"], [8, "Демонтаж старой опоры"], [9, "Подрезка крон деревьев"], [14, "Подрезка крон (бригада)"], [13, "Вывоз отходов"], [17, "Подключение светильников к СИП (Иль)"], [18, "Подключение светильников к СИП (нач. участка)"]];
 const WN: Record<number, string> = Object.fromEntries(WK);
-const SH: Record<number, string> = { 1: "Котлован", 11: "Заземление", 2: "Закладная", 3: "Бетон", 10: "Грав. фундамент", 4: "Опора", 16: "Цоколь", 12: "Кронштейн", 5: "СИП", 6: "Светильник", 7: "Забор", 8: "Демонтаж", 9: "Кроны", 14: "Кроны (бригада)", 13: "Вывоз" };
-const CREW_K = [5, 6, 11, 12, 14];
+const SH: Record<number, string> = { 1: "Котлован", 11: "Заземление", 2: "Закладная", 3: "Бетон", 10: "Грав. фундамент", 4: "Опора", 16: "Цоколь", 12: "Кронштейн", 5: "СИП", 6: "Светильник", 7: "Забор", 8: "Демонтаж", 9: "Кроны", 14: "Кроны (бригада)", 13: "Вывоз", 17: "Подключение", 18: "Подключение (бригада)" };
+const CREW_K = [5, 6, 11, 12, 14, 18];
+const U2TP = new Set(["22", "29", "89", "90", "97"]);
+const U2ID = new Set(["ТП60-32", "ТП98-42", "ТП98-43", "ТП98-41", "ТП60-35", "ТП60-33", "ТП60-34"]);
+const uch = (p: { tp: string; id: string }) => (U2TP.has(String(p.tp)) || U2ID.has(p.id) ? 2 : 1);
 const OK_ROLES = ["user", "crew", "admin"];
 
 // ---------- утилиты ----------
@@ -51,8 +56,8 @@ async function cfg(key: string) {
 }
 
 // ---------- опоры ----------
-type Pole = { uid: string; id: string; tp: string; n: number; t: string; f: string | null; g: boolean; x: boolean; pp: boolean; lat: number; lon: number; w: Record<string, string> | null; kr: number; sv: number; done: boolean; date: string | null; note: string | null; h: number | null; ed: string | null };
-const PCOLS = "uid,id,tp,n,t,f,g,x,pp,lat,lon,w,kr,sv,done,date,note,h,ed";
+type Pole = { uid: string; id: string; tp: string; n: number; t: string; f: string | null; g: boolean; x: boolean; pp: boolean; lat: number; lon: number; w: Record<string, string> | null; kr: number; ka: number | null; sv: number; done: boolean; date: string | null; note: string | null; h: number | null; ed: string | null };
+const PCOLS = "uid,id,tp,n,t,f,g,x,pp,lat,lon,w,kr,ka,sv,done,date,note,h,ed";
 let PC: { at: number; P: Pole[]; idx: Map<string, Pole> } | null = null;
 function norm(s: string) {
   return s.toLowerCase().replace(/ё/g, "е").replace(/[–—−_]/g, "-").replace(/№/g, "")
@@ -106,6 +111,8 @@ function visibleKeys(p: Pole, role: string) {
     if (k == 7) return !!wd(p, 7);
     if (k == 9) return role != "crew" || !!wd(p, 9);
     if (k == 14) return role == "crew" || !!wd(p, 14);
+    if (k == 17) return role != "crew" || !!wd(p, 17);
+    if (k == 18) return role == "crew" || !!wd(p, 18);
     return true;
   });
 }
@@ -171,6 +178,7 @@ function works(text: string, role: string) {
   if (/демонт/.test(t)) ks.add(8);
   if (/подрез|обрез|кронир|крон(?!ш)/.test(t)) ks.add(role == "crew" ? 14 : 9);
   if (/вывоз|мусор|отход/.test(t)) ks.add(13);
+  if (/подключ|расключ/.test(t)) { ks.delete(5); ks.delete(6); ks.add(role == "crew" ? 18 : 17); }
   if (/(установ|постав)\S*\s+опор|опор\S*\s+(установ|постав)|стойк/.test(t)) ks.add(4);
   return [...ks];
 }
@@ -211,8 +219,144 @@ const HELP = `<b>Бот карты опор — Сортавала</b>
 • Фото: отправьте фото с подписью <code>ТП76-10</code> (для кронирования — <code>ТП76-10 кроны до</code> / <code>после</code>).
 • Геопозиция 📎 → ближайшие опоры.
 • /today — сводка за сегодня (<code>/today 28.11</code> — за дату)
+• /report — отчёт Excel за любой день (<code>/report 05.12</code>, <code>отчёт вчера</code>)
 • /total — общее выполнение
 • /sub — вкл/выкл вечернюю сводку`;
+
+// ---------- СИП по карте ----------
+const lampsOf = (p: Pole) => (+p.kr == 2 ? 2 : 1);
+// Снимок трасс СИП с карты (пролёты [опора, опора, длина м]); при наличии bot_config.sip_edges берётся оттуда.
+async function sipEdges(): Promise<[string, string, number][]> {
+  try { const c = await cfg("sip_edges"); if (c) return JSON.parse(c); } catch (_) { /* снимок по умолчанию */ }
+  return SIP_EDGES as [string, string, number][];
+}
+async function sipDay(day: string, P: Pole[]) {
+  const U = new Map(P.map((p) => [p.uid, p]));
+  const E = await sipEdges();
+  const spans: { a: Pole; b: Pole; len: number }[] = [];
+  for (const [ua, ub, len] of E) {
+    const a = U.get(ua), b = U.get(ub);
+    if (!a || !b || a.x || b.x) continue;
+    const da = (wd(a, 5) || "").slice(0, 10), db = (wd(b, 5) || "").slice(0, 10);
+    if (!/^\d{4}/.test(da) || !/^\d{4}/.test(db)) continue;
+    if ((da > db ? da : db) != day) continue;
+    spans.push({ a, b, len: +len || 0 });
+  }
+  const m = spans.reduce((x, s) => x + s.len, 0);
+  const later = (s: { a: Pole; b: Pole }) => (String(wd(s.a, 5) || "").slice(0, 10) == day ? s.a : s.b);
+  return { later, spans, m, m1: spans.filter((s) => uch(s.a) == 1).reduce((x, s) => x + s.len, 0), m2: spans.filter((s) => uch(s.a) == 2).reduce((x, s) => x + s.len, 0) };
+}
+const r1 = (x: number) => Math.round(x * 10) / 10;
+
+// ---------- отчёт Excel за день ----------
+async function whoMap(day: string) {
+  const from = new Date(day + "T00:00:00+03:00").toISOString();
+  const to = new Date(new Date(day + "T00:00:00+03:00").getTime() + 86400e3 * 30).toISOString();
+  const { data: H } = await SB.from("history").select("uid,old,new,ed,ts").gte("ts", new Date(new Date(from).getTime() - 86400e3 * 3).toISOString()).lt("ts", to).order("ts").limit(20000);
+  const who = new Map<string, string>();
+  for (const h of (H || []) as { uid: string; old: Pole | null; new: Pole | null; ed: string | null }[]) {
+    if (!h.new) continue;
+    for (const [k] of WK) {
+      const nv = k == 4 ? (h.new.done ? h.new.date : "") : h.new.w?.[String(k)];
+      const ov = k == 4 ? (h.old?.done ? h.old?.date : "") : h.old?.w?.[String(k)];
+      if (nv && nv != ov && String(nv).slice(0, 10) == day) who.set(h.uid + "|" + k, h.ed || "—");
+    }
+  }
+  return who;
+}
+async function dayReport(day: string) {
+  const { P } = await poles(true);
+  const Q = P.filter((p) => !p.x);
+  const on = (p: Pole, k: number) => String(wd(p, k) || "").slice(0, 10) == day;
+  const who = await whoMap(day);
+  const sip = await sipDay(day, P);
+  const { data: T } = await SB.from("tps").select("id,w,cab");
+  const cab = ((T || []) as { id: string; w: Record<string, string> | null; cab: number | null }[]).filter((t) => String(t.w?.["1"] || "").slice(0, 10) == day);
+  type Row = [string, string, (p: Pole) => number];
+  const rows: Row[] = [
+    ["Забурено котлованов под опоры", "шт", (p) => +on(p, 1)],
+    ["Разработано котлованов под заземление", "шт", (p) => +on(p, 11)],
+    ["Установлено закладных", "шт", (p) => +on(p, 2)],
+    ["Забетонировано закладных", "шт", (p) => +on(p, 3)],
+    ["Установлено опор", "шт", (p) => +on(p, 4)],
+    ["Установлено цоколей", "шт", (p) => +on(p, 16)],
+    ["Кронштейн 1-рожковый", "шт", (p) => +(on(p, 12) && +p.kr != 2)],
+    ["Кронштейн 2-рожковый 90°", "шт", (p) => +(on(p, 12) && +p.kr == 2 && +(p.ka || 0) == 90)],
+    ["Кронштейн 2-рожковый 180°", "шт", (p) => +(on(p, 12) && +p.kr == 2 && +(p.ka || 0) != 90)],
+    ["Установлено светильников", "шт", (p) => (on(p, 6) ? lampsOf(p) : 0)],
+    ["Подключено светильников к СИП", "шт", (p) => (on(p, 17) || on(p, 18) ? lampsOf(p) : 0)],
+    ["Демонтаж старых опор", "шт", (p) => +on(p, 8)],
+    ["Демонтаж забора", "опор", (p) => +on(p, 7)],
+    ["Подрезка крон деревьев", "опор", (p) => +(on(p, 9) || on(p, 14))],
+    ["Вывоз отходов", "опор", (p) => +on(p, 13)],
+  ];
+  const sum = (f: (p: Pole) => number, u = 0) => Q.filter((p) => !u || uch(p) == u).reduce((x, p) => x + f(p), 0);
+  const tpsOf = (f: (p: Pole) => number) => [...new Set(Q.filter((p) => f(p) > 0).map((p) => tpn(p.tp)))].join(", ");
+  const S: (string | number)[][] = [
+    ["Отчёт о выполненных работах за " + dmy(day)],
+    ["Модернизация (капитальный ремонт) уличного освещения г. Сортавала (1 этап)"],
+    ["По отметкам на карте опор. Сформирован ботом " + new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 16).replace("T", " ") + " МСК"],
+    [],
+    ["№", "Вид работ", "Ед.", "Всего", "Участок 1", "Участок 2", "ТП"],
+  ];
+  let n = 0;
+  for (const [name, unit, f] of rows) {
+    const t = sum(f);
+    if (!t) continue;
+    S.push([++n, name, unit, t, sum(f, 1), sum(f, 2), tpsOf(f)]);
+    if (name == "Установлено светильников" && sip.m) S.push([++n, "Протянут СИП-4 4×25 (по длинам пролётов на карте)", "м", Math.ceil(sip.m), Math.ceil(sip.m1), Math.ceil(sip.m2), [...new Set(sip.spans.map((s) => tpn(s.a.tp)))].join(", ")]);
+  }
+  if (sip.m && !S.some((r) => String(r[1]).startsWith("Протянут СИП"))) S.push([++n, "Протянут СИП-4 4×25 (по длинам пролётов на карте)", "м", Math.ceil(sip.m), Math.ceil(sip.m1), Math.ceil(sip.m2), [...new Set(sip.spans.map((s) => tpn(s.a.tp)))].join(", ")]);
+  if (cab.length) S.push([++n, "Проложен бронекабель ПвБВнг(А)-LS 5×25 от ТП", "м", cab.reduce((x, t) => x + (Number(t.cab) || 0), 0), "", "", cab.map((t) => tpn(t.id) + (t.cab != null ? " — " + t.cab + " м" : "")).join(", ")]);
+  if (!n) S.push(["", "Отметок работ за этот день нет"]);
+  S.push([], ["Примечания"],
+    ["1. Учтены только опоры на карте (без исключённых). Светильники — по числу рожков кронштейна."],
+    ["2. СИП — сумма длин пролётов по карте, где СИП отмечен на обеих опорах и вторая отметка сделана в этот день; итог округлён до метра в большую сторону."],
+    ["3. Участок 2 — ТП №22, 29, 89, 90, 97; остальное — участок 1."]);
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(S);
+  ws["!cols"] = [{ wch: 5 }, { wch: 52 }, { wch: 7 }, { wch: 9 }, { wch: 10 }, { wch: 10 }, { wch: 60 }];
+  ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }, { s: { r: 2, c: 0 }, e: { r: 2, c: 6 } }];
+  XLSX.utils.book_append_sheet(wb, ws, "Сводка");
+  const PO: (string | number)[][] = [["Опора", "ТП", "Участок", "Работы за " + dm(day), "Светильников", "Кто отметил"]];
+  for (const p of Q) {
+    const ks = WK.map(([k]) => k).filter((k) => on(p, k));
+    if (!ks.length) continue;
+    const eds = [...new Set(ks.map((k) => who.get(p.uid + "|" + k) || p.ed || "—"))].join(", ");
+    PO.push([p.id, tpn(p.tp), uch(p), ks.map((k) => (k == 12 ? (+p.kr == 2 ? "кронштейн 2-рожк. " + (+(p.ka || 0) == 90 ? "90°" : "180°") : "кронштейн 1-рожк.") : SH[k].toLowerCase())).join(", "), on(p, 6) ? lampsOf(p) : "", eds]);
+  }
+  PO.sort((a, b) => String(a[0]).localeCompare(String(b[0]), "ru", { numeric: true }));
+  const w2 = XLSX.utils.aoa_to_sheet(PO);
+  w2["!cols"] = [{ wch: 18 }, { wch: 10 }, { wch: 8 }, { wch: 60 }, { wch: 12 }, { wch: 22 }];
+  XLSX.utils.book_append_sheet(wb, w2, "По опорам");
+  if (sip.spans.length) {
+    const SP: (string | number)[][] = [["Опора", "Опора", "ТП", "Участок", "Длина пролёта, м"]];
+    sip.spans.sort((x, y) => x.a.id.localeCompare(y.a.id, "ru", { numeric: true })).forEach((s) => SP.push([s.a.id, s.b.id, tpn(s.a.tp), uch(s.a), r1(s.len)]));
+    SP.push(["", "", "", "Сумма", r1(sip.m)], ["", "", "", "Итого (округлено)", Math.ceil(sip.m)]);
+    const w3 = XLSX.utils.aoa_to_sheet(SP);
+    w3["!cols"] = [{ wch: 18 }, { wch: 18 }, { wch: 10 }, { wch: 16 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, w3, "Пролёты СИП");
+  }
+  const buf = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  return { buf, n };
+}
+async function sendReport(chat: number, day: string) {
+  await tg("sendChatAction", { chat_id: chat, action: "upload_document" });
+  const { buf, n } = await dayReport(day);
+  const fd = new FormData();
+  fd.append("chat_id", String(chat));
+  fd.append("caption", `Отчёт о выполненных работах за ${dmy(day)}` + (n ? "" : " — отметок нет"));
+  fd.append("document", new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `Отчет о выполненных работах за ${dmy(day)}.xlsx`);
+  const r = await fetch(API + "/sendDocument", { method: "POST", body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) { console.log("sendDocument", JSON.stringify(j).slice(0, 300)); return send(chat, "Не удалось отправить файл отчёта."); }
+}
+function reportKb() {
+  const rows: unknown[][] = [];
+  const b = (i: number) => { const d = msk(-i); return { text: (i == 0 ? "Сегодня " : i == 1 ? "Вчера " : "") + dm(d), callback_data: `rp|${d}` }; };
+  rows.push([b(0), b(1)], [b(2), b(3), b(4)], [b(5), b(6), b(7)]);
+  return { inline_keyboard: rows };
+}
 
 // ---------- сводки ----------
 async function daySummary(day: string) {
@@ -244,19 +388,22 @@ async function daySummary(day: string) {
     }
   }
   if (!per.size) return `📊 <b>Сводка за ${dmy(day)}</b>\n\nОтметок работ за этот день нет.`;
+  const sip = await sipDay(day, P);
   const L = [`📊 <b>Сводка за ${dmy(day)}</b>`, ""];
   for (const [k] of WK) {
     const a = per.get(k);
     if (!a) continue;
     const nl = a.reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0), on = a.length % 10 == 1 && a.length % 100 != 11 ? "опоре" : "опорах";
-    let s = k == 6 ? `• Установлено светильников — <b>${nl}</b> (на ${a.length} ${on})` : `• ${esc(WN[k])} — <b>${a.length}</b>`;
+    let s = k == 6 ? `• Установлено светильников — <b>${nl}</b> (на ${a.length} ${on})` : (k == 17 || k == 18) ? `• ${esc(WN[k])} — светильников <b>${nl}</b> (на ${a.length} ${on})` : k == 5 ? (sip.m ? `• Протянут СИП — <b>${Math.ceil(sip.m)} м</b> по карте (${sip.spans.length} пролётов, отмечено на ${a.length} ${on})` : `• Протянут СИП — отмечено на <b>${a.length}</b> ${on} (замкнутых пролётов за день нет)`) : `• ${esc(WN[k])} — <b>${a.length}</b>`;
     if (k == 12) s += ` (1-рожк. ${a.filter((p) => +p.kr != 2).length}, 2-рожк. ${a.filter((p) => +p.kr == 2).length})`;
     const tps = [...new Set(a.map((p) => tpn(p.tp)))];
     s += `\n   <i>${esc(tps.slice(0, 8).join(", "))}${tps.length > 8 ? " и др." : ""}</i>`;
     L.push(s);
   }
   L.push("", "<b>Кто отметил:</b>");
-  for (const [e, m] of byEd) L.push(`• ${esc(e)}: ` + [...m].map(([k, n]) => `${SH[k].toLowerCase()} ${n}`).join(", "));
+  const edM = new Map<string, number>();
+  for (const sp of sip.spans) { const q = sip.later(sp); const e = who.get(q.uid + "|5") || q.ed || "—"; edM.set(e, (edM.get(e) || 0) + sp.len); }
+  for (const [e, m] of byEd) L.push(`• ${esc(e)}: ` + [...m].map(([k, n]) => `${SH[k].toLowerCase()} ${n}` + (k == 5 && edM.get(e) ? ` (${Math.ceil(edM.get(e)!)} м)` : "")).join(", "));
   return L.join("\n");
 }
 async function totalSummary() {
@@ -265,12 +412,15 @@ async function totalSummary() {
   const cnt = (k: number, a = S) => a.filter((p) => wd(p, k)).length;
   const lamps = S.filter((p) => wd(p, 6)).reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0);
   const G = S.filter((p) => p.g);
+  const U = new Map(P.map((p) => [p.uid, p]));
+  const sipAll = Math.ceil((await sipEdges()).reduce((x, [a, b, l]) => { const A = U.get(a), B = U.get(b); return x + (A && B && !A.x && !B.x && wd(A, 5) && wd(B, 5) ? +l || 0 : 0); }, 0));
   const L = [`📈 <b>Общее выполнение (этап 1) на ${dmy(msk())}</b>`, "",
     `• Опоры установлены: <b>${cnt(4)}</b> из ${S.length}`,
     `• Цоколи: <b>${cnt(16)}</b> из ${S.length}`,
     `• Кронштейны: <b>${cnt(12)}</b> из ${S.filter((p) => +p.kr).length}`,
     `• Светильники: <b>${lamps}</b> из ${S.reduce((x, p) => x + (+p.kr == 2 ? 2 : +p.kr ? 1 : 0), 0)} (на ${cnt(6)} опорах)`,
-    `• СИП протянут: <b>${cnt(5)}</b> опор`,
+    `• СИП протянут: <b>${sipAll} м</b> по карте (отмечен на ${cnt(5)} опорах)`,
+    `• Светильников подключено к СИП: <b>${S.filter((p) => wd(p, 17) || wd(p, 18)).reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0)}</b>`,
     `• Заземление: <b>${cnt(11, G)}</b> из ${G.length}`,
     `• Кронирование: ${cnt(9) + cnt(14)} опор`];
   return L.join("\n");
@@ -330,6 +480,10 @@ async function onMessage(msg: any) {
   if (/^\/sub/.test(text)) {
     await SB.from("bot_users").update({ daily: !u!.daily }).eq("chat_id", from.id);
     return send(chat, !u!.daily ? "Вечерняя сводка включена (около 20:30)." : "Вечерняя сводка выключена.");
+  }
+  if (/^\/report|^отч[её]т/i.test(text)) {
+    if (/\d|вчера|позавчера|сегодн/i.test(text.replace(/^\/report/i, ""))) return sendReport(chat, /сегодн/i.test(text) ? msk() : dateFrom(text));
+    return send(chat, "За какой день выгрузить отчёт? Выберите или напишите дату, например <code>/report 05.12</code>.", { reply_markup: reportKb() });
   }
   if (/^\/today|^(сводка|сегодня)\b/i.test(text)) return sendLong(chat, await daySummary(/\d/.test(text) ? dateFrom(text) : msk()));
   if (/^\/total|^итого\b/i.test(text)) return send(chat, await totalSummary());
@@ -478,6 +632,10 @@ async function onCallback(q: any) {
     }
     return ack();
   }
+  if (a == "rp") {
+    await ack("Готовлю отчёт…");
+    return sendReport(chat, b);
+  }
   if (a == "c") {
     const p = await poleByUid(b);
     await ack();
@@ -543,7 +701,7 @@ Deno.serve(async (req) => {
     if (setup) {
       if (setup != (await cfg("admin_code"))) return new Response("bad code", { status: 403 });
       const wh = await tg("setWebhook", { url: FN_URL, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
-      await tg("setMyCommands", { commands: [{ command: "today", description: "Сводка за сегодня" }, { command: "total", description: "Общее выполнение" }, { command: "sub", description: "Вечерняя сводка вкл/выкл" }, { command: "help", description: "Как пользоваться" }] });
+      await tg("setMyCommands", { commands: [{ command: "today", description: "Сводка за сегодня" }, { command: "report", description: "Отчёт Excel за день" }, { command: "total", description: "Общее выполнение" }, { command: "sub", description: "Вечерняя сводка вкл/выкл" }, { command: "help", description: "Как пользоваться" }] });
       const me = await tg("getMe", {});
       return new Response(JSON.stringify({ webhook: wh, bot: me.result?.username }, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8" } });
     }
