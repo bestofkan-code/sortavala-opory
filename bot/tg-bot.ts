@@ -114,8 +114,7 @@ function visibleKeys(p: Pole, role: string) {
     if (k == 14) return role == "crew" || !!wd(p, 14);
     if (k == 17) return role != "crew" || !!wd(p, 17);
     if (k == 18) return role == "crew" || !!wd(p, 18);
-    if (k == 19) return role != "crew" || !!wd(p, 19);
-    if (k == 20) return role == "crew" || !!wd(p, 20);
+    if (k == 19) return !!wd(p, 19);
     return true;
   });
 }
@@ -181,7 +180,7 @@ function works(text: string, role: string) {
   if (/светил|фонар/.test(t)) ks.add(6);
   if (/забор/.test(t)) ks.add(7);
   if (/демонт/.test(t)) ks.add(8);
-  if (ksip) ks.add(role == "crew" ? 20 : 19);
+  if (ksip) ks.add(20);
   else if (/подрез|обрез|крон(?!ш)/.test(t)) ks.add(role == "crew" ? 14 : 9);
   if (/вывоз|мусор|отход/.test(t)) ks.add(13);
   if (/подключ|расключ/.test(t)) { ks.delete(5); ks.delete(6); ks.add(role == "crew" ? 18 : 17); }
@@ -222,8 +221,9 @@ const HELP = `<b>Бот карты опор — Сортавала</b>
 
 • Напишите номер опоры — <code>ТП76-10</code> или <code>76-10</code> — получите карточку с кнопками работ.
 • Отметить сразу: <code>ТП76-10, ТП76-9 светильник</code> (можно «вчера» или дату <code>28.11</code>). Снять: <code>ТП76-10 снять светильник</code>.
-• Фото: отправьте фото с подписью <code>ТП76-10</code> (подрезка крон — <code>ТП76-10 кроны до</code> / <code>после</code>).
-• Кронирование под СИП: кнопка «🌳 Кронирование» в карточке опоры или подпись <code>ТП76-10 кронирование</code>. 2 фото = 1 дерево; если фото больше двух, лишние пары уходят на соседние опоры по СИП, работа отмечается на каждой.
+• Фото подрезки крон: <code>ТП76-10 кроны до</code> / <code>после</code>.
+• Кронирование под СИП (бригада): фото с подписью только номера опоры <code>ТП76-10</code> — 2 фото = 1 дерево, лишние пары бот сам разносит на соседние опоры по СИП и отмечает там работу. С видом работы (<code>ТП76-10 кронирование</code>, кнопка «🌳») — все фото к этой опоре.
+• Общее фото опоры — подпись <code>ТП76-10 общее</code>.
 • Геопозиция 📎 → ближайшие опоры.
 • /today — сводка за сегодня (<code>/today 28.11</code> — за дату)
 • /report — отчёт Excel за любой день (<code>/report 05.12</code>, <code>отчёт вчера</code>)
@@ -436,14 +436,14 @@ async function totalSummary() {
 }
 
 // ---------- фото ----------
-async function savePhoto(uid: string, fileId: string, k: number, kind: string, ed: string, mime = "image/jpeg") {
+async function savePhoto(uid: string, fileId: string, k: number, kind: string, ed: string, mime = "image/jpeg", auto = false) {
   const f = await tg("getFile", { file_id: fileId });
   if (!f.ok) throw new Error("Telegram не отдал файл");
   const r = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${f.result.file_path}`);
   if (!r.ok) throw new Error("не удалось скачать фото");
   const buf = new Uint8Array(await r.arrayBuffer());
   const ext = mime == "image/png" ? "png" : "jpg";
-  const path = `${uid.replace(/[^\w-]/g, "_")}/${k}/${kind}/${msk()}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+  const path = `${uid.replace(/[^\w-]/g, "_")}/${k}/${auto ? "auto" : kind}/${msk()}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
   const up = await SB.storage.from("pole-photos").upload(path, buf, { contentType: mime, upsert: false });
   if (up.error) throw up.error;
   const ins = await SB.from("pole_photos").insert({ uid, k, kind, path, ed });
@@ -452,9 +452,11 @@ async function savePhoto(uid: string, fileId: string, k: number, kind: string, e
 function photoKind(text: string, role: string) {
   const t = (text || "").toLowerCase();
   const ks = works(t, role);
+  // без вида работы — кронирование под СИП (бригада), бот раскладывает по соседним опорам; «общее» / «фото опоры» — обычное фото опоры
+  if (!ks.length && !/общ|фото\s*опор/.test(t)) return { k: 20, kind: "after", auto: true };
   const k = ks.includes(20) ? 20 : ks.includes(19) ? 19 : ks.includes(14) ? 14 : ks.includes(9) ? 9 : 0;
   const kind = KSP.includes(k) ? "after" : /(^|[^а-я])до([^а-я]|$)/.test(t) ? "before" : "after";
-  return { k, kind };
+  return { k, kind, auto: false };
 }
 // ---------- кронирование под СИП: 2 фото = 1 дерево, работа — на опору ----------
 // Фото «родом» с опоры (папка в path) упорядочены по времени: первые два остаются на опоре, каждая следующая пара — на ближайшую
@@ -463,18 +465,20 @@ async function kronFix(uid0: string, k: number, role: string, ed: string) {
   const dir = uid0.replace(/[^\w-]/g, "_") + "/";
   const { data: all } = await SB.from("pole_photos").select("id,uid,path,created_at").eq("k", k).order("created_at").order("id").limit(10000);
   const A = (all || []) as { id: string; uid: string; path: string }[];
-  const O = A.filter((x) => x.path.startsWith(dir));
+  const O = A.filter((x) => x.path.startsWith(dir) && x.path.includes("/auto/"));
+  const own = A.some((x) => x.uid == uid0 && !O.includes(x));
+  const start = own ? 0 : 2;
   const used = new Set([uid0]);
   const marks = new Set<string>();
   if (O.length) marks.add(uid0);
   const moved: string[] = [];
-  if (O.length > 2) {
+  if (O.length > start) {
     const { P } = await poles(true);
     const U = new Map(P.map((q) => [q.uid, q]));
     const p0 = U.get(uid0);
-    const foreign = new Set(A.filter((x) => !x.path.startsWith(dir)).map((x) => x.uid));
+    const foreign = new Set(A.filter((x) => !O.includes(x)).map((x) => x.uid));
     const pairs: { id: string; uid: string }[][] = [];
-    for (let i = 2; i < O.length; i += 2) pairs.push(O.slice(i, i + 2));
+    for (let i = start; i < O.length; i += 2) pairs.push(O.slice(i, i + 2));
     const fixed = pairs.map((pr) => (pr.find((x) => x.uid != uid0) || null)?.uid || null);
     fixed.forEach((u) => u && used.add(u));
     const free = (q: Pole) => !q.x && !q.pp && !isG(q) && !used.has(q.uid) && !foreign.has(q.uid) && !wd(q, k);
@@ -510,6 +514,16 @@ async function kronFix(uid0: string, k: number, role: string, ed: string) {
   }
   if (marks.size) await applyMark([...marks], [k], true, msk(), role, ed);
   return moved;
+}
+async function kronSummary(uid0: string, k: number) {
+  const dir = uid0.replace(/[^\w-]/g, "_") + "/";
+  const { data } = await SB.from("pole_photos").select("uid,path").eq("k", k).like("path", dir + "%").limit(10000);
+  const L = ((data || []) as { uid: string; path: string }[]).filter((x) => x.path.startsWith(dir) && x.path.includes("/auto/"));
+  const { P } = await poles(true);
+  const U = new Map(P.map((q) => [q.uid, q]));
+  const c = new Map<string, number>();
+  for (const x of L) c.set(x.uid, (c.get(x.uid) || 0) + 1);
+  return [...c].map(([u, n]) => `${U.get(u)?.id || u} — ${n} фото`).join(", ");
 }
 async function pend(chat: number, kind: string, minutes: number) {
   const since = new Date(Date.now() - minutes * 60e3).toISOString();
@@ -576,11 +590,11 @@ async function onMessage(msg: any) {
     const mg = msg.media_group_id;
     if (!found.length && mg) {
       const g = (await pend(chat, "mg", 10)).find((x) => x.payload.mg == mg);
-      if (g) { const p = await poleByUid(g.payload.uid); if (p) { found = [p]; pk = { k: g.payload.k, kind: g.payload.kind }; } }
+      if (g) { const p = await poleByUid(g.payload.uid); if (p) { found = [p]; pk = { k: g.payload.k, kind: g.payload.kind, auto: !!g.payload.auto }; } }
     }
     if (!found.length) {
       const t = (await pend(chat, "photo_target", 30))[0];
-      if (t) { const p = await poleByUid(t.payload.uid); if (p) { found = [p]; if (!text) pk = { k: t.payload.k ?? 0, kind: t.payload.kind || "after" }; } }
+      if (t) { const p = await poleByUid(t.payload.uid); if (p) { found = [p]; if (!text) pk = { k: t.payload.k ?? 0, kind: t.payload.kind || "after", auto: !!t.payload.auto }; } }
     }
     if (!found.length) {
       const prev = mg ? (await pend(chat, "photo_wait", 10)).some((x) => x.payload.mg == mg) : false;
@@ -590,12 +604,24 @@ async function onMessage(msg: any) {
     }
     const p = found[0];
     if (mg) await SB.from("bot_pending").insert({ chat_id: chat, kind: "mg", payload: { mg, uid: p.uid, ...pk } });
-    try { await savePhoto(p.uid, photo.file_id, pk.k, pk.kind, ed, mime); } catch (e) { return send(chat, "Фото не сохранено: " + esc((e as Error).message || e)); }
-    if (KSP.includes(pk.k)) {
-      let mv: string[] = [];
-      try { mv = await kronFix(p.uid, pk.k, role, ed); } catch (e) { console.log("kronFix", (e as Error)?.stack || e); }
-      if (mv.length) await send(chat, `🌳 Лишние фото кронирования с <b>${esc(p.id)}</b> перенесены на соседние опоры: ${esc(mv.join(", "))} (2 фото = 1 дерево, работа отмечена).`);
+    try { await savePhoto(p.uid, photo.file_id, pk.k, pk.kind, ed, mime, pk.auto); } catch (e) { return send(chat, "Фото не сохранено: " + esc((e as Error).message || e)); }
+    if (pk.auto) {
+      // ждём, пока придут все фото пачки; раскладывает и отвечает только последний обработчик
+      const { data: r } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "kauto", payload: { uid: p.uid, k: pk.k } }).select("id").single();
+      const myId = r?.id || 0;
+      const job = (async () => {
+        await new Promise((res) => setTimeout(res, 6000));
+        const last = (await pend(chat, "kauto", 10)).find((x) => x.payload.uid == p.uid);
+        if (last && last.id != myId) return;
+        try { await kronFix(p.uid, pk.k, role, ed); } catch (e) { console.log("kronFix", (e as Error)?.stack || e); }
+        const s = await kronSummary(p.uid, pk.k);
+        await send(chat, `🌳 Кронирование под СИП (бригада), 2 фото = 1 дерево:\n${esc(s)}\nРабота отмечена на этих опорах.\n\nЕсли это не кронирование — подпишите вид работы (или «общее») и пришлите заново.`, { reply_markup: { inline_keyboard: [[{ text: "Открыть карточку", callback_data: `c|${p.uid}` }]] } });
+      })();
+      const ER = (globalThis as any).EdgeRuntime;
+      if (ER?.waitUntil) ER.waitUntil(job); else await job;
+      return;
     }
+    if (KSP.includes(pk.k)) await applyMark([p.uid], [pk.k], true, msk(), role, ed);
     if (mg && (await pend(chat, "mg", 10)).filter((x) => x.payload.mg == mg).length > 1) return;
     return send(chat, `📷 Фото добавлено к <b>${esc(p.id)}</b>${KSP.includes(pk.k) ? " (кронирование под СИП)" : pk.k ? " (подрезка крон, " + (pk.kind == "before" ? "до" : "после") + ")" : ""}.`, { reply_markup: { inline_keyboard: [[{ text: "Открыть карточку", callback_data: `c|${p.uid}` }]] } });
   }
@@ -608,12 +634,13 @@ async function onMessage(msg: any) {
   if (waiting.length) {
     const p = found[0];
     let ok = 0;
-    const kk = new Set<number>();
-    for (const w of waiting.reverse()) { try { await savePhoto(p.uid, w.payload.file_id, w.payload.k || 0, w.payload.kind || "after", ed, w.payload.mime || "image/jpeg"); ok++; kk.add(w.payload.k || 0); } catch (_) { /* */ } }
+    let auto = false, kx = 0;
+    for (const w of waiting.reverse()) { try { await savePhoto(p.uid, w.payload.file_id, w.payload.k || 0, w.payload.kind || "after", ed, w.payload.mime || "image/jpeg", !!w.payload.auto); ok++; if (w.payload.auto) auto = true; else if (KSP.includes(w.payload.k)) kx = w.payload.k; } catch (_) { /* */ } }
     await SB.from("bot_pending").delete().in("id", waiting.map((w) => w.id));
-    let mv: string[] = [];
-    for (const k of kk) if (KSP.includes(k)) { try { mv = mv.concat(await kronFix(p.uid, k, role, ed)); } catch (e) { console.log("kronFix", (e as Error)?.stack || e); } }
-    await send(chat, `📷 Добавлено фото к <b>${esc(p.id)}</b>: ${ok}.` + (mv.length ? ` 🌳 Лишние пары кронирования — на соседние опоры: ${esc(mv.join(", "))}.` : ""));
+    let s = "";
+    if (auto) { try { await kronFix(p.uid, 20, role, ed); s = await kronSummary(p.uid, 20); } catch (e) { console.log("kronFix", (e as Error)?.stack || e); } }
+    if (kx) await applyMark([p.uid], [kx], true, msk(), role, ed);
+    await send(chat, `📷 Добавлено фото к <b>${esc(p.id)}</b>: ${ok}.` + (s ? `\n🌳 Кронирование под СИП (бригада), 2 фото = 1 дерево: ${esc(s)}. Работа отмечена.` : ""));
     if (found.length == 1 && !works(text, role).length) return;
   }
 
@@ -718,17 +745,16 @@ async function onCallback(q: any) {
   if (a == "fk") {
     const p = await poleByUid(b);
     if (!p) return ack("Опора не найдена");
-    const k = role == "crew" ? 20 : 19;
-    await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_target", payload: { uid: p.uid, k, kind: "after" } });
+    await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_target", payload: { uid: p.uid, k: 20, kind: "after", auto: false } });
     await ack();
-    return send(chat, `🌳 Пришлите фото кронирования под СИП для <b>${esc(p.id)}</b> (в течение 30 минут).\n2 фото = 1 дерево. Если фото больше двух, лишние пары уйдут на соседние опоры по линии СИП, работа отметится на каждой.`);
+    return send(chat, `🌳 Пришлите фото кронирования под СИП для <b>${esc(p.id)}</b> (в течение 30 минут). Все фото привяжутся к этой опоре.`);
   }
   if (a == "f") {
     const p = await poleByUid(b);
     if (!p) return ack("Опора не найдена");
-    await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_target", payload: { uid: p.uid, k: 0, kind: "after" } });
+    await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_target", payload: { uid: p.uid, k: 20, kind: "after", auto: true } });
     await ack();
-    return send(chat, `Пришлите фото для <b>${esc(p.id)}</b> (в течение 30 минут). Для подрезки крон подпишите «кроны до» или «кроны после»; для кронирования под СИП — кнопка «🌳 Кронирование».`);
+    return send(chat, `Пришлите фото для <b>${esc(p.id)}</b> (в течение 30 минут). Без подписи фото считаются кронированием под СИП: 2 фото = 1 дерево, лишние пары уйдут на соседние опоры. Для подрезки крон подпишите «кроны до/после», для общего фото опоры — «общее».`);
   }
   if (a == "w") {
     const k = +c;
