@@ -630,7 +630,7 @@ async function onMessage(msg: any) {
   const on = !isRemove(text), day = dateFrom(text);
   const bad = ks.filter((k) => !canEdit(role, k));
   const ks2 = ks.filter((k) => canEdit(role, k));
-  if (!ks2.length) return send(chat, "Бригада может отмечать только: СИП, светильник, кронштейн, котлован заземления, подрезку крон.");
+  if (!ks2.length) return send(chat, "Бригада может отмечать только: СИП, светильник, кронштейн, котлован заземления, подрезку крон, кронирование под СИП, подключение.");
   const list = found.filter((p) => !p.x);
   const { data: pd } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "mark", payload: { uids: list.map((p) => p.uid), keys: ks2, on, day } }).select("id").single();
   const lines = [(on ? "Отметить" : "Снять") + ` <b>${ks2.map((k) => esc(WN[k])).join(", ")}</b>` + (on ? ` датой <b>${dmy(day)}</b>` : "") + ` на ${list.length} опор(ах):`, esc(list.map((p) => p.id).join(", "))];
@@ -728,7 +728,7 @@ async function onCallback(q: any) {
     if (!p) return ack("Опора не найдена");
     await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_target", payload: { uid: p.uid, k: 0, kind: "after" } });
     await ack();
-    return send(chat, `Пришлите фото для <b>${esc(p.id)}</b> (в течение 30 минут). Для кронирования подпишите «кроны до» или «кроны после».`);
+    return send(chat, `Пришлите фото для <b>${esc(p.id)}</b> (в течение 30 минут). Для подрезки крон подпишите «кроны до» или «кроны после»; для кронирования под СИП — кнопка «🌳 Кронирование».`);
   }
   if (a == "w") {
     const k = +c;
