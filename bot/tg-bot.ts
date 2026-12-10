@@ -3,8 +3,6 @@
 // Webhook: GET <url>?setup=<admin_code из bot_config>. Вечерняя сводка: <url>?cron=<cron_key из bot_config>.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import * as XLSX from "npm:xlsx@0.18.5";
-import SIP_EDGES from "./sip_edges.json" with { type: "json" };
-import TN_LIST from "./tn_list.json" with { type: "json" };
 
 const TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
 const SURL = Deno.env.get("SUPABASE_URL") || "";
@@ -247,10 +245,18 @@ const HELP = `<b>Бот карты опор — Сортавала</b>
 
 // ---------- СИП по карте ----------
 const lampsOf = (p: Pole) => (+p.kr == 2 ? 2 : 1);
-// Снимок трасс СИП с карты (пролёты [опора, опора, длина м]); при наличии bot_config.sip_edges берётся оттуда.
+// Снимок трасс СИП с карты (пролёты [опора, опора, длина м]): bot_config.sip_edges, иначе файл bot/sip_edges.json на сайте карты.
+let SEC: { at: number; E: [string, string, number][] } | null = null;
+async function siteJson(path: string) {
+  const r = await fetch(MAP + path + "?t=" + Math.floor(Date.now() / 600e3));
+  if (!r.ok) throw new Error(path + ": " + r.status);
+  return await r.json();
+}
 async function sipEdges(): Promise<[string, string, number][]> {
-  try { const c = await cfg("sip_edges"); if (c) return JSON.parse(c); } catch (_) { /* снимок по умолчанию */ }
-  return SIP_EDGES as [string, string, number][];
+  try { const c = await cfg("sip_edges"); if (c) return JSON.parse(c); } catch (_) { /* снимок с сайта */ }
+  if (SEC && Date.now() - SEC.at < 600e3) return SEC.E;
+  try { SEC = { at: Date.now(), E: await siteJson("bot/sip_edges.json") }; } catch (e) { console.log("sip_edges", e); if (!SEC) SEC = { at: 0, E: [] }; }
+  return SEC.E;
 }
 async function sipDay(day: string, P: Pole[]) {
   const U = new Map(P.map((p) => [p.uid, p]));
@@ -674,7 +680,8 @@ async function tasksList(chat: number, role: string) {
 
 // ---------- замечания технадзора ----------
 type TNI = { n: number; k: string; title: string; fix: string; ids: string[]; uids: string[] };
-const TNL = TN_LIST as TNI[];
+let TNL: TNI[] = [];
+async function tnLoad() { if (TNL.length) return TNL; try { TNL = await siteJson("bot/tn_list.json"); } catch (e) { console.log("tn_list", e); } return TNL; }
 const TNSTN: Record<string, string> = { open: "не устранено", work: "в работе", done: "устранено" };
 const TNICO: Record<string, string> = { open: "🔴", work: "🟡", done: "🟢" };
 async function tnStatus() {
@@ -682,6 +689,7 @@ async function tnStatus() {
   return new Map(((data || []) as { n: number; st: string; note: string | null; dt: string | null; ed: string | null; updated_at: string }[]).map((r) => [r.n, r]));
 }
 async function zamSummary() {
+  await tnLoad();
   const S = await tnStatus();
   const st = (n: number) => S.get(n)?.st || "open";
   const c: Record<string, number> = { open: 0, work: 0, done: 0 };
@@ -694,6 +702,7 @@ async function zamSummary() {
   return L.join("\n");
 }
 async function zamCard(n: number, role: string) {
+  await tnLoad();
   const r = TNL.find((x) => x.n == n);
   if (!r) return null;
   const S = await tnStatus(), s = S.get(n);
@@ -802,6 +811,7 @@ async function tick() {
   if ((ct || []).length) await setCfg("tick_ct", (ct as CT[])[(ct as CT[]).length - 1].updated_at);
   else if (!(await cfg("tick_ct"))) await setCfg("tick_ct", now);
   // замечания
+  await tnLoad();
   const w2 = (await cfg("tick_tn")) || now;
   const { data: tn } = await SB.from("tn_remarks").select("n,st,ed,updated_at").gt("updated_at", w2).order("updated_at").limit(50);
   const TT = (tn || []) as { n: number; st: string; ed: string | null; updated_at: string }[];
@@ -879,7 +889,7 @@ async function onMessage(msg: any) {
     if (!zn && !text) { const z = (await pend(chat, "zam_target", 30))[0]; if (z) { zn = z.payload.n; zk = z.payload.kind; } }
     if (zn) {
       if (role == "crew") return send(chat, "Фото к замечаниям технадзора добавляет наша сторона, не бригада.");
-      if (!TNL.find((x) => x.n == zn)) return send(chat, "Нет замечания №" + zn + ".");
+      if (!(await tnLoad()).find((x) => x.n == zn)) return send(chat, "Нет замечания №" + zn + ".");
       try { await saveTnPhoto(zn, zk, photo.file_id, ed, mime); } catch (e) { return send(chat, "Фото не сохранено: " + esc((e as Error).message || e)); }
       if (mgz && (await pend(chat, "zmg", 10)).some((x) => x.payload.mg == mgz)) return;
       if (mgz) await SB.from("bot_pending").insert({ chat_id: chat, kind: "zmg", payload: { mg: mgz, n: zn, kind: zk } });
