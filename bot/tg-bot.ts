@@ -849,7 +849,7 @@ async function onMessage(msg: any) {
   if (/^\/(start|help)/.test(text)) return send(chat, HELP);
   if (/^\/sub/.test(text)) {
     await SB.from("bot_users").update({ daily: !u!.daily }).eq("chat_id", from.id);
-    return send(chat, !u!.daily ? "Вечерняя сводка включена (около 20:30)." : "Вечерняя сводка выключена.");
+    return send(chat, !u!.daily ? "Вечерняя сводка включена (в 22:00)." : "Вечерняя сводка выключена.");
   }
   if (/^\/report|^отч[её]т/i.test(text)) {
     if (/\d|вчера|позавчера|сегодн/i.test(text.replace(/^\/report/i, ""))) return sendReport(chat, /сегодн/i.test(text) ? msk() : dateFrom(text));
