@@ -4,6 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import * as XLSX from "npm:xlsx@0.18.5";
 import SIP_EDGES from "./sip_edges.json" with { type: "json" };
+import TN_LIST from "./tn_list.json" with { type: "json" };
 
 const TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
 const SURL = Deno.env.get("SUPABASE_URL") || "";
@@ -230,7 +231,19 @@ const HELP = `<b>Бот карты опор — Сортавала</b>
 • /today — сводка за сегодня (<code>/today 28.11</code> — за дату)
 • /report — отчёт Excel за любой день (<code>/report 05.12</code>, <code>отчёт вчера</code>)
 • /total — общее выполнение
-• /sub — вкл/выкл вечернюю сводку`;
+• /sub — вкл/выкл вечернюю сводку
+
+<b>ТП</b>
+• <code>ТП60</code> — карточка ТП: бронекабель, ШУНО, подключение, фото траншеи.
+• <code>ТП60 бронекабель 78 м</code>, <code>ТП60 ШУНО</code> — отметить (снять: <code>ТП60 снять ШУНО</code>).
+• <code>ТП60 подключение</code> / <code>ТП60 СИП</code> — отметить работу сразу на всех опорах ТП (с подтверждением).
+• Фото скрытых работ: подпись <code>ТП60 траншея</code> / <code>постель</code> / <code>кабель</code> / <code>засыпка</code>.
+
+<b>Ещё</b>
+• /tasks — задания бригаде, отметка «выполнено»
+• /zam — замечания технадзора; <code>зам 12</code> — карточка; фото с подписью <code>зам 12</code> — фото устранения
+• /prognoz — прогноз сдачи по темпу работ
+• /sklad — склад: приход, расход, что докупить; фото накладной с подписью <code>приход</code> — администраторам`;
 
 // ---------- СИП по карте ----------
 const lampsOf = (p: Pole) => (+p.kr == 2 ? 2 : 1);
@@ -533,6 +546,273 @@ async function pend(chat: number, kind: string, minutes: number) {
   return (data || []) as { id: number; payload: Record<string, any> }[];
 }
 
+// =====================================================================================
+// Иль, 11.12.2026: работы по ТП (бронекабель, ШУНО, подключение всей ТП), фото скрытых работ траншеи,
+// задания бригаде, замечания технадзора, прогноз сдачи, склад.
+// =====================================================================================
+type TP = { id: string; uid: string; w: Record<string, string> | null; cab: number | null; note: string | null; ed: string | null };
+const TPW: [number, string][] = [[1, "Бронекабель проложен"], [2, "ШУНО установлен"]];
+const TPSH: Record<number, string> = { 1: "Бронекабель", 2: "ШУНО" };
+// фото скрытых работ траншеи бронекабеля (pole_photos, uid = 'tp:<id>')
+const TRK: [number, string, RegExp][] = [
+  [31, "Траншея", /транше|копк|выкоп/],
+  [32, "Песчаная постель", /постел|подушк|песок|песк/],
+  [33, "Кабель в траншее до засыпки", /кабел|укладк|уложен|броня/],
+  [34, "Обратная засыпка", /засыпк|засыпал|закопал/],
+];
+const TRN: Record<number, string> = Object.fromEntries(TRK.map(([k, n]) => [k, n]));
+const TARGET = ["2026-12-15", "2026-12-20"];
+
+async function tpsAll() {
+  const { data } = await SB.from("tps").select("id,uid,w,cab,note,ed");
+  return ((data || []) as TP[]).sort((a, b) => String(a.id).localeCompare(String(b.id), "ru", { numeric: true }));
+}
+// «ТП60», «тп 60», «КТП163», «ШД», «Шуно Дорожная» — без номера опоры после дефиса
+function findTp(text: string, T: TP[]) {
+  const t = norm(text);
+  let m = t.match(/(?:^|[^а-яa-z0-9])(ктп|тп)\s*-?\s*(\d{1,3})(?!\d)(?!\s*-\s*(?:э2\s*-\s*)?\d)/);
+  if (m) {
+    const n = m[2];
+    const tp = T.find((x) => x.id == n || x.id.replace(/\D/g, "") == n && /ктп/i.test(x.id));
+    if (tp) return { tp, rest: t.replace(m[0], " ") };
+  }
+  m = t.match(/(?:^|[^а-яa-z0-9])(шуно\s*дорожная|шд)(?!\s*-?\s*\d)/);
+  if (m) { const tp = T.find((x) => /^шуно/i.test(x.id)); if (tp) return { tp, rest: t.replace(m[0], " ") }; }
+  return null;
+}
+const tpKey = (id: string) => (/^\d+$/.test(id) ? "tp_" + id : /163/.test(id) ? "tp_ktp163" : /^шуно/i.test(id) ? "tp_shd" : "tp_" + id.replace(/[^\w]/g, ""));
+const tpName = (id: string) => (/^\d+$/.test(id) ? "ТП-" + id : /^шуно/i.test(id) ? "ШД (Шуно Дорожная)" : id);
+const scope = (p: Pole) => !p.x && !p.pp && !isG(p);
+async function trenchCounts(tp: TP) {
+  const { data } = await SB.from("pole_photos").select("k").eq("uid", tp.uid).limit(1000);
+  const c: Record<number, number> = {};
+  for (const x of (data || []) as { k: number }[]) c[x.k] = (c[x.k] || 0) + 1;
+  return c;
+}
+async function tpCard(tp: TP, role: string) {
+  const { P } = await poles();
+  const S = P.filter((p) => String(p.tp) == tp.id && scope(p));
+  const lamps = S.reduce((x, p) => x + lampsOf(p), 0), conn = S.filter((p) => wd(p, 17) || wd(p, 18)).reduce((x, p) => x + lampsOf(p), 0);
+  const c = await trenchCounts(tp);
+  const w = tp.w || {};
+  const L = [`<b>${esc(tpName(tp.id))}</b>`, ""];
+  L.push((w["1"] ? "✅ " : "⬜ ") + "Бронекабель проложен" + (w["1"] ? " — " + dm(w["1"]) : "") + (tp.cab != null ? ` · ${tp.cab} м` : ""));
+  L.push((w["2"] ? "✅ " : "⬜ ") + "ШУНО установлен" + (w["2"] ? " — " + dm(w["2"]) : ""));
+  L.push("", `Опор по контракту: ${S.length}`, `СИП отмечен: ${S.filter((p) => wd(p, 5)).length} из ${S.length}`, `Светильников подключено: ${conn} из ${lamps}`);
+  L.push("", "📷 Скрытые работы траншеи: " + TRK.map(([k, n]) => `${n.toLowerCase()} — ${c[k] || 0}`).join(", "));
+  const kb: unknown[][] = [
+    TPW.map(([k]) => ({ text: (w[String(k)] ? "✅ " : "⬜ ") + TPSH[k], callback_data: `tw|${tp.id}|${k}` })),
+    [{ text: "📷 Траншея", callback_data: `tf|${tp.id}|31` }, { text: "📷 Постель", callback_data: `tf|${tp.id}|32` }],
+    [{ text: "📷 Кабель до засыпки", callback_data: `tf|${tp.id}|33` }, { text: "📷 Засыпка", callback_data: `tf|${tp.id}|34` }],
+    [{ text: "🔌 Подключение всей ТП", callback_data: `ta|${tp.id}|${role == "crew" ? 18 : 17}` }],
+    [{ text: "🗺 На карте", url: MAP + (role == "crew" ? "montazh.html" : "redaktor.html") }],
+  ];
+  return { text: L.join("\n"), reply_markup: { inline_keyboard: kb } };
+}
+async function tpMark(tp: TP, k: number, on: boolean, day: string, ed: string, cab?: number | null) {
+  const w = { ...(tp.w || {}) };
+  if (on) w[String(k)] = day; else delete w[String(k)];
+  const upd: Record<string, unknown> = { w, ed };
+  if (k == 1 && cab != null && !isNaN(cab)) upd.cab = cab;
+  const { error } = await SB.from("tps").update(upd).eq("uid", tp.uid);
+  if (error) throw error;
+}
+async function saveTpPhoto(tp: TP, fileId: string, k: number, ed: string, mime = "image/jpeg") {
+  const f = await tg("getFile", { file_id: fileId });
+  if (!f.ok) throw new Error("Telegram не отдал файл");
+  const r = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${f.result.file_path}`);
+  if (!r.ok) throw new Error("не удалось скачать фото");
+  const buf = new Uint8Array(await r.arrayBuffer());
+  const path = `${tpKey(tp.id)}/${k}/after/${msk()}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${mime == "image/png" ? "png" : "jpg"}`;
+  const up = await SB.storage.from("pole-photos").upload(path, buf, { contentType: mime, upsert: false });
+  if (up.error) throw up.error;
+  const ins = await SB.from("pole_photos").insert({ uid: tp.uid, k, kind: "after", path, ed });
+  if (ins.error) throw ins.error;
+}
+const trenchKind = (t: string) => { for (const [k, , re] of TRK) if (re.test(t)) return k; return 0; };
+
+// ---------- задания бригаде ----------
+type CT = { id: string; name: string; works: number[] | null; uids: string[] | null; d1: string | null; d2: string | null; note: string | null; done: boolean; ed: string | null; updated_at: string };
+async function tasksOpen() {
+  const { data } = await SB.from("crew_tasks").select("*").eq("done", false).order("d1", { ascending: false }).limit(200);
+  const lim = msk(-3);
+  return ((data || []) as CT[]).filter((t) => !t.d1 || (t.d2 || t.d1) >= lim);
+}
+async function taskProgress(t: CT) {
+  const { P } = await poles();
+  const U = new Map(P.map((p) => [p.uid, p]));
+  const ps = (t.uids || []).map((u) => U.get(u)).filter((p): p is Pole => !!p && !p.x);
+  const ks = (t.works || []).filter((k) => WN[k]);
+  const left: Record<number, Pole[]> = {};
+  let tot = 0, ok = 0;
+  for (const k of ks) for (const p of ps) { tot++; if (wd(p, k) || (k == 18 && wd(p, 17)) || (k == 17 && wd(p, 18)) || (k == 14 && wd(p, 9)) || (k == 20 && wd(p, 19))) ok++; else (left[k] ||= []).push(p); }
+  return { ps, ks, left, tot, ok };
+}
+const tdates = (t: CT) => (t.d1 ? dm(t.d1) + (t.d2 && t.d2 != t.d1 ? "–" + dm(t.d2) : "") : "без даты");
+async function taskCard(t: CT, role: string) {
+  const g = await taskProgress(t);
+  const L = [`📋 <b>${esc(t.name)}</b>`, `${tdates(t)} · ${g.ks.map((k) => SH[k].toLowerCase()).join(", ") || "работы не указаны"} · опор ${g.ps.length}`, `Выполнено: <b>${g.ok}</b> из ${g.tot}` + (t.done ? " · ✅ закрыто" : "")];
+  if (t.note) L.push("📝 " + esc(t.note));
+  for (const k of g.ks) { const a = g.left[k]; if (a?.length) L.push("", `<b>Осталось — ${esc(SH[k].toLowerCase())}</b> (${a.length}):`, esc(a.slice(0, 40).map((p) => p.id).join(", ")) + (a.length > 40 ? " …" : "")); }
+  const kb: unknown[][] = [];
+  if (!t.done) kb.push([{ text: "✅ Задание выполнено", callback_data: `td|${t.id}` }]);
+  kb.push([{ text: "🗺 Монтажная карта", url: MAP + (role == "crew" ? "montazh.html" : "redaktor.html") }]);
+  return { text: L.join("\n"), reply_markup: { inline_keyboard: kb } };
+}
+async function tasksList(chat: number, role: string) {
+  const T = await tasksOpen();
+  if (!T.length) return send(chat, "Открытых заданий бригаде нет (за последние дни).");
+  const rows: unknown[][] = [];
+  const L = ["📋 <b>Задания бригаде</b> (открытые):", ""];
+  for (const t of T.slice(0, 15)) {
+    const g = await taskProgress(t);
+    L.push(`• <b>${esc(t.name)}</b> — ${tdates(t)}, ${g.ks.map((k) => SH[k].toLowerCase()).join(", ")}: ${g.ok}/${g.tot}`);
+    rows.push([{ text: `${t.name} · ${g.ok}/${g.tot}`.slice(0, 60), callback_data: `tk|${t.id}` }]);
+  }
+  return send(chat, L.join("\n"), { reply_markup: { inline_keyboard: rows } });
+}
+
+// ---------- замечания технадзора ----------
+type TNI = { n: number; k: string; title: string; fix: string; ids: string[]; uids: string[] };
+const TNL = TN_LIST as TNI[];
+const TNSTN: Record<string, string> = { open: "не устранено", work: "в работе", done: "устранено" };
+const TNICO: Record<string, string> = { open: "🔴", work: "🟡", done: "🟢" };
+async function tnStatus() {
+  const { data } = await SB.from("tn_remarks").select("n,st,note,dt,ed,updated_at");
+  return new Map(((data || []) as { n: number; st: string; note: string | null; dt: string | null; ed: string | null; updated_at: string }[]).map((r) => [r.n, r]));
+}
+async function zamSummary() {
+  const S = await tnStatus();
+  const st = (n: number) => S.get(n)?.st || "open";
+  const c: Record<string, number> = { open: 0, work: 0, done: 0 };
+  TNL.forEach((r) => c[st(r.n)]++);
+  const L = [`🛠 <b>Замечания технадзора</b>: всего ${TNL.length}`, `🔴 не устранено ${c.open} · 🟡 в работе ${c.work} · 🟢 устранено ${c.done}`, ""];
+  const by = new Map<string, TNI[]>();
+  TNL.filter((r) => st(r.n) != "done").forEach((r) => { if (!by.has(r.k)) by.set(r.k, []); by.get(r.k)!.push(r); });
+  for (const [k, a] of by) L.push(`<b>${esc(k)}</b> — ${esc(a[0].title)} (${a.length}):`, a.map((r) => `${TNICO[st(r.n)]}${r.n} ${esc(r.ids.join(", "))}`).join(" · "), "");
+  L.push("Карточка замечания: напишите <code>зам 12</code>. Фото устранения: фото с подписью <code>зам 12</code>.");
+  return L.join("\n");
+}
+async function zamCard(n: number, role: string) {
+  const r = TNL.find((x) => x.n == n);
+  if (!r) return null;
+  const S = await tnStatus(), s = S.get(n);
+  const st = s?.st || "open";
+  const { data: ph } = await SB.from("tn_photos").select("kind").eq("n", n);
+  const pc = (k: string) => ((ph || []) as { kind: string }[]).filter((x) => x.kind == k).length;
+  const L = [`🛠 <b>Замечание №${n}</b> · ${esc(r.k)}`, esc(r.title), "", "Опоры: " + esc(r.ids.join(", ")), "Что сделать: " + esc(r.fix), "", `Статус: ${TNICO[st]} <b>${TNSTN[st]}</b>` + (s?.dt ? " · " + dm(s.dt) : "") + (s?.ed ? " · " + esc(s.ed) : ""), `📷 Фото: до — ${pc("before")}, после — ${pc("after")}`];
+  if (s?.note) L.push("📝 " + esc(s.note));
+  const kb: unknown[][] = [];
+  if (role != "crew") kb.push([{ text: "🟡 В работе", callback_data: `zs|${n}|work` }, { text: "🟢 Устранено", callback_data: `zs|${n}|done` }, { text: "🔴 Не устр.", callback_data: `zs|${n}|open` }], [{ text: "📷 Фото после", callback_data: `zf|${n}|after` }, { text: "📷 Фото до", callback_data: `zf|${n}|before` }]);
+  kb.push([{ text: "🗺 Карта замечаний", url: MAP + "zamechaniya.html" }]);
+  return { text: L.join("\n"), reply_markup: { inline_keyboard: kb } };
+}
+async function zamSet(n: number, st: string, ed: string) {
+  const { error } = await SB.from("tn_remarks").upsert({ n, st, dt: msk(), ed, updated_at: new Date().toISOString() }, { onConflict: "n" });
+  if (error) throw error;
+}
+async function saveTnPhoto(n: number, kind: string, fileId: string, ed: string, mime = "image/jpeg") {
+  const f = await tg("getFile", { file_id: fileId });
+  if (!f.ok) throw new Error("Telegram не отдал файл");
+  const r = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${f.result.file_path}`);
+  if (!r.ok) throw new Error("не удалось скачать фото");
+  const buf = new Uint8Array(await r.arrayBuffer());
+  const path = `${n}/${kind}/${msk()}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
+  const up = await SB.storage.from("tn-photos").upload(path, buf, { contentType: mime, upsert: false });
+  if (up.error) throw up.error;
+  const ins = await SB.from("tn_photos").insert({ n, kind, path, ed });
+  if (ins.error) throw ins.error;
+}
+const zamNum = (t: string) => { const m = norm(t).match(/(?:^|[^а-я])(?:зам|замечани[еяй]|тн)\s*№?\s*(\d{1,3})(?!\d)/); return m ? +m[1] : 0; };
+
+// ---------- прогноз сдачи ----------
+async function forecast(short = false) {
+  const { P } = await poles(true);
+  const S = P.filter(scope);
+  const U = new Map(P.map((p) => [p.uid, p]));
+  const E = await sipEdges();
+  let mAll = 0, mDone = 0;
+  for (const [a, b, l] of E) { const A = U.get(a), B = U.get(b); if (!A || !B || A.x || B.x) continue; mAll += +l || 0; if (wd(A, 5) && wd(B, 5)) mDone += +l || 0; }
+  const lamps = S.reduce((x, p) => x + lampsOf(p), 0), conn = S.filter((p) => wd(p, 17) || wd(p, 18)).reduce((x, p) => x + lampsOf(p), 0);
+  const T = await tpsAll();
+  const cabLeft = T.filter((t) => !t.w?.["1"]), shLeft = T.filter((t) => !t.w?.["2"]);
+  // темп: последние 7 дней (включая сегодня)
+  const days = [...Array(7)].map((_, i) => msk(-i));
+  const sipD: number[] = [], conD: number[] = [];
+  for (const d of days) { sipD.push((await sipDay(d, P)).m); conD.push(S.filter((p) => [17, 18].some((k) => String(wd(p, k)).slice(0, 10) == d)).reduce((x, p) => x + lampsOf(p), 0)); }
+  const cabD = T.filter((t) => days.includes(String(t.w?.["1"] || "").slice(0, 10))).length;
+  const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const eta = (left: number, rate: number) => { if (left <= 0.5) return "✅ готово"; if (rate <= 0) return "темпа нет — дату не посчитать"; const n = Math.ceil(left / rate); return "≈ " + dmy(msk(n)) + ` (${n} дн.)`; };
+  const need = (left: number, d: string) => { const n = Math.max(1, Math.round((Date.parse(d) - Date.parse(msk())) / 86400e3) + 1); return left / n; };
+  const sipLeft = Math.max(0, mAll - mDone), conLeft = lamps - conn;
+  const rS = avg(sipD), rC = avg(conD), rK = cabD / 7;
+  const L = [`🔮 <b>Прогноз сдачи на ${dmy(msk())}</b>`, ""];
+  L.push(`<b>СИП</b>: осталось ${Math.ceil(sipLeft)} м из ${Math.ceil(mAll)} · темп ${Math.round(rS)} м/день → ${eta(sipLeft, rS)}`);
+  L.push(`<b>Подключение светильников</b>: осталось ${conLeft} из ${lamps} · темп ${r1(rC)}/день → ${eta(conLeft, rC)}`);
+  L.push(`<b>Бронекабель</b>: осталось ТП ${cabLeft.length} из ${T.length}${cabLeft.length ? " (" + cabLeft.map((t) => tpName(t.id).replace(" (Шуно Дорожная)", "")).join(", ") + ")" : ""} · за 7 дней ${cabD} → ${eta(cabLeft.length, rK)}`);
+  L.push(`<b>ШУНО</b>: осталось ${shLeft.length} из ${T.length}${shLeft.length ? " (" + shLeft.map((t) => tpName(t.id)).join(", ") + ")" : ""}`);
+  if (!short) {
+    L.push("", "<b>Чтобы успеть, нужно в день:</b>");
+    for (const d of TARGET) L.push(`к ${dm(d)}: СИП ${Math.ceil(need(sipLeft, d))} м, подключений ${Math.ceil(need(conLeft, d))}, бронекабель ${r1(need(cabLeft.length, d))} ТП`);
+    L.push("", "<b>По дням</b> (СИП м / подключено):", days.slice().reverse().map((d, i) => `${dm(d)} — ${Math.round(sipD[6 - i])} / ${conD[6 - i]}`).join("\n"));
+    L.push("", "<i>Темп — среднее за 7 календарных дней. СИП — по длинам пролётов карты (снимок сети в боте).</i>");
+  }
+  return L.join("\n");
+}
+
+// ---------- склад ----------
+const SKL: [string, string][] = [["len", "СИП-4 4×25"], ["pierce", "Проколы CT 16 P / ЗОИ"], ["ct70", "P3X-95 (СИП–СИП)"], ["anc", "Зажим анкерный"], ["sus", "Зажим поддерживающий"], ["hook", "Крюк CF 16"], ["tape", "Лента F 20.7"], ["clip", "Бугели/скрепы"], ["strap", "Хомуты СИП"], ["cap", "Колпачки КИ"], ["cab", "Бронекабель 5×25"], ["vvg", "ВВГнг 3×1,5"], ["term", "Клеммы"], ["pugv", "ПуГВ 1×6"], ["nki", "НКИ 6-10"], ["bolt", "Болт М10"], ["washer", "Шайбы М10"], ["gzr", "Круг Ø12, т"], ["gza", "Уголок 50×5, т"]];
+async function sklad() {
+  const { data } = await SB.from("materials_in").select("mkey,qty,per,unit");
+  const got: Record<string, number> = {};
+  for (const r of (data || []) as { mkey: string | null; qty: number; per: number }[]) if (r.mkey) got[r.mkey] = (got[r.mkey] || 0) + (+r.qty || 0) * (+r.per || 1);
+  let snap: Record<string, { u?: number; n?: number }> | null = null, at = "";
+  try { const v = await cfg("mat_snapshot"); if (v) { snap = JSON.parse(v); at = await cfg("mat_snapshot_at"); } } catch (_) { /* нет снимка */ }
+  const f = (x: number) => (Math.round(x * 10) / 10).toLocaleString("ru-RU");
+  const L = ["📦 <b>Склад</b> (приход по учёту на карте)" + (snap ? `, расход и потребность — по карте на ${esc(at.slice(0, 16).replace("T", " "))}` : ""), ""];
+  const buy: string[] = [];
+  for (const [k, n] of SKL) {
+    const g = got[k] || 0;
+    if (!g && !snap?.[k]) continue;
+    if (snap?.[k]) { const u = snap[k].u ?? 0, nd = snap[k].n ?? 0, mi = Math.max(0, nd - g); L.push(`• ${esc(n)}: пришло ${f(g)}, ушло ${f(u)}, остаток ${f(g - u)}` + (nd ? `, нужно всего ${f(nd)}` : "") + (mi > 0.0005 ? ` — <b>докупить ${f(mi)}</b>` : "")); if (mi > 0.0005) buy.push(`${n} — ${f(mi)}`); }
+    else L.push(`• ${esc(n)}: пришло ${f(g)}`);
+  }
+  if (snap) L.push("", buy.length ? "🛒 <b>Докупить:</b> " + esc(buy.join("; ")) : "✅ Докупать нечего.");
+  else L.push("", "Расход и нехватку считает редактор карты (блок «Материалы на складе»).");
+  L.push("", "Фото накладной с подписью <code>приход</code> — бот перешлёт администраторам, чтобы внести в учёт.");
+  return L.join("\n");
+}
+
+// ---------- уведомления раз в 10 минут: задания бригаде и замечания ----------
+async function clearTargets(chat: number) { await SB.from("bot_pending").delete().eq("chat_id", chat).in("kind", ["photo_target", "tp_target", "zam_target"]); }
+async function setCfg(key: string, value: string) { await SB.from("bot_config").upsert({ key, value }); }
+async function tick() {
+  const now = new Date().toISOString();
+  let sent = 0;
+  const users = ((await SB.from("bot_users").select("chat_id,role,ed").in("role", OK_ROLES)).data || []) as BU[];
+  const crew = users.filter((u) => u.role == "crew").map((u) => u.chat_id), adm = users.filter((u) => u.role == "admin").map((u) => u.chat_id);
+  // задания
+  const w1 = (await cfg("tick_ct")) || now;
+  const { data: ct } = await SB.from("crew_tasks").select("*").gt("updated_at", w1).order("updated_at").limit(30);
+  for (const t of (ct || []) as CT[]) {
+    if (t.ed == CREW) { for (const id of adm) { await send(id, `📋 Бригада: задание «${esc(t.name)}» ${t.done ? "<b>выполнено</b> ✅" : "изменено"}.`, { reply_markup: { inline_keyboard: [[{ text: "Открыть", callback_data: `tk|${t.id}` }]] } }); sent++; } continue; }
+    if (t.done) continue;
+    for (const id of crew) { const c = await taskCard(t, "crew"); await send(id, "🔔 <b>Задание бригаде</b>\n\n" + c.text, { reply_markup: c.reply_markup }); sent++; }
+  }
+  if ((ct || []).length) await setCfg("tick_ct", (ct as CT[])[(ct as CT[]).length - 1].updated_at);
+  else if (!(await cfg("tick_ct"))) await setCfg("tick_ct", now);
+  // замечания
+  const w2 = (await cfg("tick_tn")) || now;
+  const { data: tn } = await SB.from("tn_remarks").select("n,st,ed,updated_at").gt("updated_at", w2).order("updated_at").limit(50);
+  const TT = (tn || []) as { n: number; st: string; ed: string | null; updated_at: string }[];
+  if (TT.length) {
+    const txt = "🛠 <b>Замечания технадзора</b> — изменён статус:\n" + TT.map((r) => { const x = TNL.find((y) => y.n == r.n); return `${TNICO[r.st] || ""} №${r.n} ${esc(x ? x.ids.join(", ") : "")} — ${TNSTN[r.st] || r.st}${r.ed ? " (" + esc(r.ed) + ")" : ""}`; }).join("\n");
+    for (const id of adm) { await sendLong(id, txt); sent++; }
+    await setCfg("tick_tn", TT[TT.length - 1].updated_at);
+  } else if (!(await cfg("tick_tn"))) await setCfg("tick_tn", now);
+  return sent;
+}
+
 // ---------- обработчики ----------
 async function onMessage(msg: any) {
   const chat = msg.chat.id;
@@ -567,6 +847,11 @@ async function onMessage(msg: any) {
   }
   if (/^\/today|^(сводка|сегодня)\b/i.test(text)) return sendLong(chat, await daySummary(/\d/.test(text) ? dateFrom(text) : msk()));
   if (/^\/total|^итого\b/i.test(text)) return send(chat, await totalSummary());
+  if (/^\/tasks|^задани/i.test(text)) return tasksList(chat, role);
+  if (/^\/prognoz|^прогноз/i.test(text)) return sendLong(chat, await forecast());
+  if (/^\/sklad|^склад|^остат/i.test(text)) { if (role == "crew") return send(chat, "Склад бригаде недоступен."); return sendLong(chat, await sklad()); }
+  if (/^\/zam|^замечани[яй]?\s*$/i.test(text)) return sendLong(chat, await zamSummary());
+  if (!msg.photo && !msg.document && zamNum(text)) { const c = await zamCard(zamNum(text), role); if (!c) return send(chat, "Нет замечания с таким номером."); return send(chat, c.text, { reply_markup: c.reply_markup }); }
   if (/^\/users/.test(text) && role == "admin") {
     const { data } = await SB.from("bot_users").select("*").order("created_at");
     return send(chat, (data || []).map((x: BU) => `${x.chat_id} · ${esc(x.ed || "—")} · ${x.role}${x.tg_user ? " · @" + esc(x.tg_user) : ""}`).join("\n") || "пусто");
@@ -587,6 +872,47 @@ async function onMessage(msg: any) {
   if (photo) {
     const mime = msg.document ? msg.document.mime_type : "image/jpeg";
     if (/hei[cf]/i.test(mime)) return send(chat, "Формат HEIC не поддерживается — отправьте как обычное фото, не файлом.");
+    const mgz = msg.media_group_id;
+    // замечание технадзора
+    let zn = zamNum(text), zk = /(^|[^а-я])до([^а-я]|$)/i.test(text) ? "before" : "after";
+    if (!zn && !text && mgz) { const z = (await pend(chat, "zmg", 10)).find((x) => x.payload.mg == mgz); if (z) { zn = z.payload.n; zk = z.payload.kind || "after"; } }
+    if (!zn && !text) { const z = (await pend(chat, "zam_target", 30))[0]; if (z) { zn = z.payload.n; zk = z.payload.kind; } }
+    if (zn) {
+      if (role == "crew") return send(chat, "Фото к замечаниям технадзора добавляет наша сторона, не бригада.");
+      if (!TNL.find((x) => x.n == zn)) return send(chat, "Нет замечания №" + zn + ".");
+      try { await saveTnPhoto(zn, zk, photo.file_id, ed, mime); } catch (e) { return send(chat, "Фото не сохранено: " + esc((e as Error).message || e)); }
+      if (mgz && (await pend(chat, "zmg", 10)).some((x) => x.payload.mg == mgz)) return;
+      if (mgz) await SB.from("bot_pending").insert({ chat_id: chat, kind: "zmg", payload: { mg: mgz, n: zn, kind: zk } });
+      return send(chat, `📷 Фото ${zk == "before" ? "«до»" : "устранения"} добавлено к замечанию №${zn}.`, { reply_markup: { inline_keyboard: [[{ text: "🟢 Отметить «устранено»", callback_data: `zs|${zn}|done` }], [{ text: "Карточка замечания", callback_data: `zc|${zn}` }]] } });
+    }
+    // накладная / приход на склад — администраторам
+    if (/приход|накладн|упд|сч[её]т[\s-]*фак|поставк/i.test(text)) {
+      const ad = await admins();
+      for (const id of ad) { await tg("copyMessage", { chat_id: id, from_chat_id: chat, message_id: msg.message_id }); await send(id, `📦 Приход на склад от <b>${esc(ed)}</b> — внести в учёт склада на карте.`); }
+      return send(chat, ad.length ? "📦 Фото накладной отправлено администраторам для внесения в учёт." : "Администратор бота не назначен.");
+    }
+    // ТП: фото скрытых работ траншеи бронекабеля
+    {
+      const T = await tpsAll();
+      let ft = text ? findTp(text, T) : null;
+      let tk = ft ? trenchKind(ft.rest) : 0;
+      if (ft && (await findPoles(text)).found.length) ft = null;
+      if (!ft && !text && mgz) { const g = (await pend(chat, "tpmg", 10)).find((x) => x.payload.mg == mgz); if (g) { const tp = T.find((x) => x.id == g.payload.tp); if (tp) { ft = { tp, rest: "" }; tk = g.payload.k; } } }
+      if (!ft && !text) { const g = (await pend(chat, "tp_target", 30))[0]; if (g) { const tp = T.find((x) => x.id == g.payload.tp); if (tp) { ft = { tp, rest: "" }; tk = g.payload.k; } } }
+      if (ft) {
+        const tp = ft.tp;
+        if (!tk) {
+          const prev = mgz ? (await pend(chat, "tpph", 10)).some((x) => x.payload.mg == mgz) : false;
+          const { data: r } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "tpph", payload: { file_id: photo.file_id, mime, tp: tp.id, mg: mgz || null } }).select("id").single();
+          if (prev) return;
+          const key = mgz || "i" + r!.id;
+          return send(chat, `Что на фото для <b>${esc(tpName(tp.id))}</b>?`, { reply_markup: { inline_keyboard: TRK.map(([k, n]) => [{ text: n, callback_data: `tq|${tp.id}|${k}|${key}` }]) } });
+        }
+        try { await saveTpPhoto(tp, photo.file_id, tk, ed, mime); } catch (e) { return send(chat, "Фото не сохранено: " + esc((e as Error).message || e)); }
+        if (mgz) { const was = (await pend(chat, "tpmg", 10)).some((x) => x.payload.mg == mgz); if (!was) await SB.from("bot_pending").insert({ chat_id: chat, kind: "tpmg", payload: { mg: mgz, tp: tp.id, k: tk } }); else return; }
+        return send(chat, `📷 ${esc(tpName(tp.id))}: фото «${esc(TRN[tk].toLowerCase())}» добавлено.`, { reply_markup: { inline_keyboard: [[{ text: "Карточка ТП", callback_data: `tc|${tp.id}` }]] } });
+      }
+    }
     let { found } = text ? await findPoles(text) : { found: [] as Pole[] };
     let pk = photoKind(text, role);
     const mg = msg.media_group_id;
@@ -633,6 +959,34 @@ async function onMessage(msg: any) {
 
   if (!text.trim()) return;
   const { found, miss } = await findPoles(text);
+  if (!found.length) {
+    const T = await tpsAll();
+    const ft = findTp(text, T);
+    if (ft) {
+      const tp = ft.tp, rest = ft.rest;
+      const on = !isRemove(rest), day = dateFrom(rest);
+      const tk: number[] = [];
+      if (/бронекаб|кабел|(^|[^а-я])кл([^а-я]|$)|брон/.test(rest)) tk.push(1);
+      if (/шуно|щуно|(^|[^а-я])шно|шкаф/.test(rest)) tk.push(2);
+      if (tk.length) {
+        const cm = rest.match(/(\d+(?:[.,]\d+)?)\s*м(?![а-я])/);
+        const cab = cm ? +cm[1].replace(",", ".") : null;
+        const { data: pd } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "tpmark", payload: { tp: tp.id, keys: tk, on, day, cab } }).select("id").single();
+        return send(chat, `${on ? "Отметить" : "Снять"} на <b>${esc(tpName(tp.id))}</b>: <b>${tk.map((k) => TPSH[k]).join(", ")}</b>` + (on ? ` датой <b>${dmy(day)}</b>` : "") + (on && cab != null && tk.includes(1) ? `, длина бронекабеля <b>${cab} м</b>` : "") + `?\nОт имени «${esc(ed)}».`, { reply_markup: { inline_keyboard: [[{ text: "✅ Да", callback_data: `ty|${pd!.id}` }, { text: "❌ Нет", callback_data: `n|${pd!.id}` }]] } });
+      }
+      const ks = works(rest, role).filter((k) => canEdit(role, k));
+      if (ks.length) {
+        const { P } = await poles(true);
+        const conn = ks.every((k) => k == 17 || k == 18);
+        const list = P.filter((p) => String(p.tp) == tp.id && scope(p) && (!conn || wd(p, 6)) && (isRemove(rest) ? ks.some((k) => wd(p, k)) : ks.some((k) => !wd(p, k))));
+        if (!list.length) return send(chat, `На ${esc(tpName(tp.id))} нечего ${isRemove(rest) ? "снимать" : "отмечать"}: ${ks.map((k) => SH[k].toLowerCase()).join(", ")}.`);
+        const { data: pd } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "mark", payload: { uids: list.map((p) => p.uid), keys: ks, on, day } }).select("id").single();
+        return send(chat, `${on ? "Отметить" : "Снять"} <b>${ks.map((k) => esc(WN[k])).join(", ")}</b>` + (on ? ` датой <b>${dmy(day)}</b>` : "") + ` на всех опорах ${esc(tpName(tp.id))}, где это ${on ? "ещё не отмечено" : "отмечено"} — ${list.length} опор:\n${esc(list.map((p) => p.id).join(", "))}\n\nОт имени «${esc(ed)}».`, { reply_markup: { inline_keyboard: [[{ text: "✅ Да", callback_data: `y|${pd!.id}` }, { text: "❌ Нет", callback_data: `n|${pd!.id}` }]] } });
+      }
+      const c = await tpCard(tp, role);
+      return send(chat, c.text, { reply_markup: c.reply_markup });
+    }
+  }
 
   // ожидающие фото без опоры
   const waiting = found.length ? await pend(chat, "photo_wait", 30) : [];
@@ -736,6 +1090,84 @@ async function onCallback(q: any) {
     }
     return ack();
   }
+  if (a == "tc" || a == "tw" || a == "tr" || a == "tf" || a == "ta" || a == "tq") {
+    const T = await tpsAll();
+    const tp = T.find((x) => x.id == b);
+    if (!tp) return ack("ТП не найдена");
+    if (a == "tc") { await ack(); const cd = await tpCard(tp, role); return send(chat, cd.text, { reply_markup: cd.reply_markup }); }
+    if (a == "tw") {
+      const k = +c;
+      if (tp.w?.[String(k)]) { await ack(); return send(chat, `Снять «${esc(TPSH[k])}» (${dm(tp.w[String(k)])}) с <b>${esc(tpName(tp.id))}</b>?`, { reply_markup: { inline_keyboard: [[{ text: "Да, снять", callback_data: `tr|${tp.id}|${k}` }, { text: "Нет", callback_data: "n|0" }]] } }); }
+      await tpMark(tp, k, true, msk(), ed);
+      const tp2 = (await tpsAll()).find((x) => x.id == b)!;
+      const cd = await tpCard(tp2, role);
+      await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: cd.text, parse_mode: "HTML", reply_markup: cd.reply_markup, disable_web_page_preview: true });
+      return ack(`✅ ${TPSH[k]} — ${dm(msk())}`);
+    }
+    if (a == "tr") { await tpMark(tp, +c, false, msk(), ed); await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: `Снято: ${TPSH[+c]} на ${tpName(tp.id)}.` }); return ack(); }
+    if (a == "tf") { await clearTargets(chat); await SB.from("bot_pending").insert({ chat_id: chat, kind: "tp_target", payload: { tp: tp.id, k: +c } }); await ack(); return send(chat, `📷 Пришлите фото «${esc(TRN[+c].toLowerCase())}» для <b>${esc(tpName(tp.id))}</b> без подписи (в течение 30 минут).`); }
+    if (a == "ta") {
+      const k = +c;
+      if (!canEdit(role, k)) return ack("Недоступно");
+      const { P } = await poles(true);
+      const list = P.filter((p) => String(p.tp) == tp.id && scope(p) && wd(p, 6) && !wd(p, 17) && !wd(p, 18));
+      await ack();
+      if (!list.length) return send(chat, `На ${esc(tpName(tp.id))} все светильники уже подключены.`);
+      const { data: pd } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "mark", payload: { uids: list.map((p) => p.uid), keys: [k], on: true, day: msk() } }).select("id").single();
+      return send(chat, `Отметить <b>${esc(WN[k])}</b> датой <b>${dmy(msk())}</b> на ${list.length} опорах ${esc(tpName(tp.id))}:\n${esc(list.map((p) => p.id).join(", "))}`, { reply_markup: { inline_keyboard: [[{ text: "✅ Да", callback_data: `y|${pd!.id}` }, { text: "❌ Нет", callback_data: `n|${pd!.id}` }]] } });
+    }
+    if (a == "tq") {
+      const k = +c, key = String(q.data).split("|")[3] || "";
+      const W = (await pend(chat, "tpph", 30)).filter((x) => x.payload.tp == tp.id && (key.startsWith("i") ? x.id == +key.slice(1) : x.payload.mg == key));
+      let ok = 0;
+      for (const w of W.reverse()) { try { await saveTpPhoto(tp, w.payload.file_id, k, ed, w.payload.mime || "image/jpeg"); ok++; } catch (_) { /* */ } }
+      if (W.length) await SB.from("bot_pending").delete().in("id", W.map((w) => w.id));
+      await ack();
+      return tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: ok ? `📷 ${tpName(tp.id)}: добавлено фото «${TRN[k].toLowerCase()}» — ${ok}.` : "Фото не найдены (прошло больше 30 минут) — пришлите заново." });
+    }
+  }
+  if (a == "ty") {
+    const { data: pd } = await SB.from("bot_pending").select("*").eq("id", +b).eq("chat_id", chat).maybeSingle();
+    if (!pd) return ack("Уже выполнено или устарело");
+    await SB.from("bot_pending").delete().eq("id", pd.id);
+    const { tp: id, keys, on, day, cab } = pd.payload;
+    let tp = (await tpsAll()).find((x) => x.id == id);
+    if (!tp) return ack("ТП не найдена");
+    const res: string[] = [];
+    for (const k of keys as number[]) {
+      const has = !!tp.w?.[String(k)];
+      if (on && has && !(k == 1 && cab != null)) { res.push(`${TPSH[k]} — уже ${dm(tp.w![String(k)])}`); continue; }
+      if (!on && !has) continue;
+      await tpMark(tp, k, on, on && has ? tp.w![String(k)] : day, ed, k == 1 ? cab : null);
+      tp = (await tpsAll()).find((x) => x.id == id)!;
+      res.push(TPSH[k] + (on ? " ✅" : " снято") + (k == 1 && on && cab != null ? ` (${cab} м)` : ""));
+    }
+    await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: `${tpName(id)}: ${res.join(", ") || "без изменений"}` });
+    return ack();
+  }
+  if (a == "tk") { await ack(); const { data: t } = await SB.from("crew_tasks").select("*").eq("id", b).maybeSingle(); if (!t) return send(chat, "Задание не найдено."); const cd = await taskCard(t as CT, role); return send(chat, cd.text, { reply_markup: cd.reply_markup }); }
+  if (a == "td") {
+    const { data: t } = await SB.from("crew_tasks").select("*").eq("id", b).maybeSingle();
+    if (!t) return ack("Задание не найдено");
+    await SB.from("crew_tasks").update({ done: true, ed, updated_at: new Date().toISOString() }).eq("id", b);
+    await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, parse_mode: "HTML", text: `✅ Задание «${esc((t as CT).name)}» отмечено выполненным.` });
+    return ack("Готово");
+  }
+  if (a == "zc") { await ack(); const cd = await zamCard(+b, role); if (!cd) return send(chat, "Нет такого замечания."); return send(chat, cd.text, { reply_markup: cd.reply_markup }); }
+  if (a == "zs") {
+    if (role == "crew") return ack("Бригаде недоступно");
+    await zamSet(+b, c, ed);
+    const cd = await zamCard(+b, role);
+    if (cd) await tg("editMessageText", { chat_id: chat, message_id: q.message.message_id, text: cd.text, parse_mode: "HTML", reply_markup: cd.reply_markup, disable_web_page_preview: true });
+    return ack(TNSTN[c] || "");
+  }
+  if (a == "zf") {
+    if (role == "crew") return ack("Бригаде недоступно");
+    await clearTargets(chat);
+    await SB.from("bot_pending").insert({ chat_id: chat, kind: "zam_target", payload: { n: +b, kind: c } });
+    await ack();
+    return send(chat, `📷 Пришлите фото ${c == "before" ? "«до»" : "устранения"} к замечанию №${b} без подписи (в течение 30 минут) или с подписью <code>зам ${b}</code>.`);
+  }
   if (a == "rp") {
     await ack("Готовлю отчёт…");
     return sendReport(chat, b);
@@ -750,6 +1182,7 @@ async function onCallback(q: any) {
   if (a == "fk") {
     const p = await poleByUid(b);
     if (!p) return ack("Опора не найдена");
+    await clearTargets(chat);
     await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_target", payload: { uid: p.uid, k: role == "crew" ? 20 : 19, kind: "after", auto: false } });
     await ack();
     return send(chat, `🌳 Пришлите фото кронирования под СИП для <b>${esc(p.id)}</b> (в течение 30 минут). Все фото привяжутся к этой опоре.`);
@@ -757,6 +1190,7 @@ async function onCallback(q: any) {
   if (a == "f") {
     const p = await poleByUid(b);
     if (!p) return ack("Опора не найдена");
+    await clearTargets(chat);
     await SB.from("bot_pending").insert({ chat_id: chat, kind: "photo_target", payload: { uid: p.uid, k: 20, kind: "after", auto: true } });
     await ack();
     return send(chat, `Пришлите фото для <b>${esc(p.id)}</b> (в течение 30 минут). Без подписи фото считаются кронированием под СИП: 2 фото = 1 дерево, лишние пары уйдут на соседние опоры. Для подрезки крон подпишите «кроны до/после», для общего фото опоры — «общее».`);
@@ -797,7 +1231,8 @@ async function onCallback(q: any) {
 }
 
 async function cron() {
-  const text = await daySummary(msk());
+  let text = await daySummary(msk());
+  try { text += "\n\n" + (await forecast(true)); } catch (e) { console.log("forecast", (e as Error)?.stack || e); }
   const { data } = await SB.from("bot_users").select("chat_id").eq("daily", true).in("role", OK_ROLES);
   for (const x of data || []) await sendLong(x.chat_id, text);
   return (data || []).length;
@@ -812,9 +1247,14 @@ Deno.serve(async (req) => {
     if (setup) {
       if (setup != (await cfg("admin_code"))) return new Response("bad code", { status: 403 });
       const wh = await tg("setWebhook", { url: FN_URL, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
-      await tg("setMyCommands", { commands: [{ command: "today", description: "Сводка за сегодня" }, { command: "report", description: "Отчёт Excel за день" }, { command: "total", description: "Общее выполнение" }, { command: "sub", description: "Вечерняя сводка вкл/выкл" }, { command: "help", description: "Как пользоваться" }] });
+      await tg("setMyCommands", { commands: [{ command: "today", description: "Сводка за сегодня" }, { command: "report", description: "Отчёт Excel за день" }, { command: "total", description: "Общее выполнение" }, { command: "tasks", description: "Задания бригаде" }, { command: "zam", description: "Замечания технадзора" }, { command: "prognoz", description: "Прогноз сдачи" }, { command: "sklad", description: "Склад: что докупить" }, { command: "sub", description: "Вечерняя сводка вкл/выкл" }, { command: "help", description: "Как пользоваться" }] });
       const me = await tg("getMe", {});
       return new Response(JSON.stringify({ webhook: wh, bot: me.result?.username }, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8" } });
+    }
+    const tk = url.searchParams.get("tick");
+    if (tk) {
+      if (tk != (await cfg("cron_key"))) return new Response("bad key", { status: 403 });
+      return new Response("tick " + (await tick()));
     }
     const ck = url.searchParams.get("cron");
     if (ck) {
