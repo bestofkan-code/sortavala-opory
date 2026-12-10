@@ -608,7 +608,7 @@ function sipCalc(){
  ND.forEach(d=>{if(d.root)d.inl=1;d.role=d.root?'root':d.deg>=3?'branch':d.deg<=1?'end':d.ia?(d.p.t=='A'?'anchor':'corner'):'mid'});
  const S2X=[];try{(typeof S2!='undefined'?S2:[]).forEach(z=>{const gg=s2Geo(z),ps=(z.path||[]).filter(q=>q.p).map(q=>U.get(q.p)).filter(Boolean);if(ps.length<2)return;let sag=0;gg.seg.forEach(x=>{sag+=sipSag(x[2]).d});const pc={nodes:ps.map(p=>p.uid),len:gg.len,sag,loops:0,inl:0,a:ps[0],b:ps[ps.length-1],spans:gg.seg.length,nofeed:false,s2:true};PCS.push(pc);S2X.push({len:gg.len,done:ps.every(p=>wdone(p,5)),pc})})}catch(e){}
  return{ED,ND,PCS,U,S2X}}
-function sipCut(pcs,drum){const it=[];pcs.forEach(pc=>{let need=sipNeed(pc).all;if(need<=drum)it.push({pc,need,part:1,parts:1});else{const jx=2*SIPN.tail+SIPN.loop;let k=Math.ceil(need/drum);while((need+(k-1)*jx)/k>drum)k++;need+=(k-1)*jx;for(let i=1;i<=k;i++)it.push({pc,need:need/k,part:i,parts:k})}});
+function sipCut(pcs,drum){const it=[];pcs.forEach(pc=>{let need=sipNeed(pc).all;if(need<=drum)it.push({pc,need,part:1,parts:1});else{const jx=2*SIPN.tail+SIPN.loop;let k=Math.ceil(need/drum);while((need+(k-1)*jx)/k>drum&&k<1000)k++;need+=(k-1)*jx;for(let i=1;i<=k;i++)it.push({pc,need:need/k,part:i,parts:k})}});
  it.sort((a,b)=>b.need-a.need);const bins=[];it.forEach(x=>{let b=bins.find(b=>b.free>=x.need-1e-6);if(!b){b={free:drum,items:[]};bins.push(b)}b.items.push(x);b.free-=x.need});
  return{bins,joints:it.filter(x=>x.part>1).length,waste:bins.reduce((a,b)=>a+b.free,0),items:it}}
 function sipSum(C){const Nn=[...C.ND.values()].filter(n=>tpOk(n.p)),s=f=>Nn.reduce((a,n)=>a+f(n),0);
