@@ -13,10 +13,10 @@ const MAP = "https://bestofkan-code.github.io/sortavala-opory/";
 
 const NAMES = ["Иль", "Женя", "Леонид", "Никита"];
 const CREW = "Начальник участка";
-const WK: [number, string][] = [[1, "Забурен котлован"], [11, "Котлован заземления"], [2, "Установлена закладная"], [3, "Забетонирована"], [10, "Гравитационный фундамент"], [4, "Установлена опора"], [16, "Установлен цоколь"], [12, "Установлен кронштейн"], [5, "Протянут СИП"], [6, "Установлен светильник"], [21, "Установлена табличка"], [7, "Демонтаж забора"], [8, "Демонтаж старой опоры"], [9, "Подрезка крон деревьев"], [14, "Подрезка крон (бригада)"], [13, "Вывоз отходов"], [17, "Подключение светильников к СИП (Иль)"], [18, "Подключение светильников к СИП (нач. участка)"], [19, "Кронирование под СИП"], [20, "Кронирование под СИП (бригада)"]];
+const WK: [number, string][] = [[1, "Забурен котлован"], [11, "Котлован заземления"], [2, "Установлена закладная"], [3, "Забетонирована"], [10, "Гравитационный фундамент"], [4, "Установлена опора"], [16, "Установлен цоколь"], [12, "Установлен кронштейн"], [5, "Протянут СИП"], [6, "Установлен светильник"], [21, "Установлена табличка"], [22, "Подключён к временной линии"], [7, "Демонтаж забора"], [8, "Демонтаж старой опоры"], [9, "Подрезка крон деревьев"], [14, "Подрезка крон (бригада)"], [13, "Вывоз отходов"], [17, "Подключение светильников к СИП (Иль)"], [18, "Подключение светильников к СИП (нач. участка)"], [19, "Кронирование под СИП"], [20, "Кронирование под СИП (бригада)"]];
 const WN: Record<number, string> = Object.fromEntries(WK);
-const SH: Record<number, string> = { 1: "Котлован", 11: "Заземление", 2: "Закладная", 3: "Бетон", 10: "Грав. фундамент", 4: "Опора", 16: "Цоколь", 12: "Кронштейн", 5: "СИП", 6: "Светильник", 21: "Табличка", 7: "Забор", 8: "Демонтаж", 9: "Кроны", 14: "Кроны (бригада)", 13: "Вывоз", 17: "Подключение", 18: "Подключение (бригада)", 19: "Кронир. под СИП", 20: "Кронир. под СИП (бригада)" };
-const CREW_K = [5, 6, 11, 12, 14, 18, 20, 21];
+const SH: Record<number, string> = { 1: "Котлован", 11: "Заземление", 2: "Закладная", 3: "Бетон", 10: "Грав. фундамент", 4: "Опора", 16: "Цоколь", 12: "Кронштейн", 5: "СИП", 6: "Светильник", 21: "Табличка", 22: "Врем. линия", 7: "Забор", 8: "Демонтаж", 9: "Кроны", 14: "Кроны (бригада)", 13: "Вывоз", 17: "Подключение", 18: "Подключение (бригада)", 19: "Кронир. под СИП", 20: "Кронир. под СИП (бригада)" };
+const CREW_K = [5, 6, 11, 12, 14, 18, 20, 21, 22];
 const KSP = [19, 20];
 const U2TP = new Set(["22", "29", "89", "90", "97"]);
 const U2ID = new Set(["ТП60-32", "ТП98-42", "ТП98-43", "ТП98-41", "ТП60-35", "ТП60-33", "ТП60-34"]);
@@ -183,7 +183,8 @@ function works(text: string, role: string) {
   else if (/подрез|обрез|крон(?!ш)/.test(t)) ks.add(role == "crew" ? 14 : 9);
   if (/вывоз|мусор|отход/.test(t)) ks.add(13);
   if (/таблич|шильд/.test(t)) ks.add(21);
-  if (/подключ|расключ/.test(t)) { ks.delete(5); ks.delete(6); ks.add(role == "crew" ? 18 : 17); }
+  if (/времен|врем\.?\s*лин/.test(t)) { ks.delete(5); ks.delete(6); ks.add(22); }
+  else if (/подключ|расключ/.test(t)) { ks.delete(5); ks.delete(6); ks.add(role == "crew" ? 18 : 17); }
   if (/(установ|постав)\S*\s+опор|опор\S*\s+(установ|постав)|стойк/.test(t)) ks.add(4);
   return [...ks];
 }
@@ -222,7 +223,7 @@ async function admins() {
 const HELP = `<b>Бот карты опор — Сортавала</b>
 
 • Напишите номер опоры — <code>ТП76-10</code> или <code>76-10</code> — получите карточку с кнопками работ.
-• Отметить сразу: <code>ТП76-10, ТП76-9 светильник</code> или <code>ТП76-10 табличка</code> (можно «вчера» или дату <code>28.11</code>). Снять: <code>ТП76-10 снять светильник</code>.
+• Отметить сразу: <code>ТП76-10, ТП76-9 светильник</code> или <code>ТП76-10 табличка</code>, <code>ТП76-10 временная линия</code> (можно «вчера» или дату <code>28.11</code>). Снять: <code>ТП76-10 снять светильник</code>.
 • Фото подрезки крон: <code>ТП76-10 кроны до</code> / <code>после</code>.
 • Кронирование под СИП: фото с подписью только номера опоры <code>ТП76-10</code> — 2 фото = 1 дерево, лишние пары бот сам разносит на соседние опоры по СИП и отмечает там работу. С видом работы (<code>ТП76-10 кронирование</code>, кнопка «🌳») — все фото к этой опоре. Пересланные фото — кронирование бригады, свои — наше.
 • Общее фото опоры — подпись <code>ТП76-10 общее</code>.
@@ -242,6 +243,7 @@ const HELP = `<b>Бот карты опор — Сортавала</b>
 • /tasks — задания бригаде, отметка «выполнено»
 • /zam — замечания технадзора; <code>зам 12</code> — карточка; фото с подписью <code>зам 12</code> — фото устранения
 • /prognoz — прогноз сдачи по темпу работ
+• /vremlin — светильники на временной линии освещения
 • /sklad — склад: приход, расход, что докупить; фото накладной с подписью <code>приход</code> — администраторам`;
 
 // ---------- СИП по карте ----------
@@ -329,6 +331,7 @@ async function dayReport(day: string) {
     ["Кронштейн 2-рожковый 180°", "шт", (p) => +(on(p, 12) && +p.kr == 2 && +(p.ka || 0) != 90)],
     ["Установлено светильников", "шт", (p) => (on(p, 6) ? lampsOf(p) : 0)],
     ["Подключено светильников к СИП", "шт", (p) => (on(p, 17) || on(p, 18) ? lampsOf(p) : 0)],
+    ["Подключено светильников к временной линии освещения", "шт", (p) => (on(p, 22) ? lampsOf(p) : 0)],
     ["Установлено табличек на опоры", "шт", (p) => +on(p, 21)],
     ["Демонтаж старых опор", "шт", (p) => +on(p, 8)],
     ["Демонтаж забора", "опор", (p) => +on(p, 7)],
@@ -440,7 +443,7 @@ async function daySummary(day: string) {
     const a = per.get(k);
     if (!a) continue;
     const nl = a.reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0), on = a.length % 10 == 1 && a.length % 100 != 11 ? "опоре" : "опорах";
-    let s = k == 6 ? `• Установлено светильников — <b>${nl}</b> (на ${a.length} ${on})` : (k == 17 || k == 18) ? `• ${esc(WN[k])} — светильников <b>${nl}</b> (на ${a.length} ${on})` : k == 5 ? (sip.m ? `• Протянут СИП — <b>${Math.ceil(sip.m)} м</b> по карте (${sip.spans.length} пролётов, отмечено на ${a.length} ${on})` : `• Протянут СИП — отмечено на <b>${a.length}</b> ${on} (замкнутых пролётов за день нет)`) : `• ${esc(WN[k])} — <b>${a.length}</b>`;
+    let s = k == 6 ? `• Установлено светильников — <b>${nl}</b> (на ${a.length} ${on})` : (k == 17 || k == 18 || k == 22) ? `• ${esc(WN[k])} — светильников <b>${nl}</b> (на ${a.length} ${on})` : k == 5 ? (sip.m ? `• Протянут СИП — <b>${Math.ceil(sip.m)} м</b> по карте (${sip.spans.length} пролётов, отмечено на ${a.length} ${on})` : `• Протянут СИП — отмечено на <b>${a.length}</b> ${on} (замкнутых пролётов за день нет)`) : `• ${esc(WN[k])} — <b>${a.length}</b>`;
     if (k == 12) s += ` (1-рожк. ${a.filter((p) => +p.kr != 2).length}, 2-рожк. ${a.filter((p) => +p.kr == 2).length})`;
     const tps = [...new Set(a.map((p) => tpn(p.tp)))];
     s += `\n   <i>${esc(tps.slice(0, 8).join(", "))}${tps.length > 8 ? " и др." : ""}</i>`;
@@ -450,6 +453,19 @@ async function daySummary(day: string) {
   const edM = new Map<string, number>();
   for (const sp of sip.spans) { const q = sip.later(sp); const e = who.get(q.uid + "|5") || q.ed || "—"; edM.set(e, (edM.get(e) || 0) + sp.len); }
   for (const [e, m] of byEd) L.push(`• ${esc(e)}: ` + [...m].map(([k, n]) => `${SH[k].toLowerCase()} ${n}` + (k == 5 && edM.get(e) ? ` (${Math.ceil(edM.get(e)!)} м)` : "")).join(", "));
+  return L.join("\n");
+}
+// Иль, 11.12.2026: светильники на временной линии освещения (работа 22) — по ТП
+async function tmpLine() {
+  const { P } = await poles(true);
+  const S = P.filter((p) => !p.x && !p.pp && !isG(p) && wd(p, 22));
+  if (!S.length) return "💡 На временную линию освещения светильники пока не подключали.";
+  const lm = (a: Pole[]) => a.reduce((x, p) => x + lampsOf(p), 0);
+  const by = new Map<string, Pole[]>();
+  S.forEach((p) => { const t = tpn(p.tp); if (!by.has(t)) by.set(t, []); by.get(t)!.push(p); });
+  const only = S.filter((p) => !wd(p, 17) && !wd(p, 18));
+  const L = [`💡 <b>Временная линия освещения</b> на ${dmy(msk())}`, "", `Подключено светильников: <b>${lm(S)}</b> (на ${S.length} опорах)`, `Сейчас только на временной (к СИП ещё не подключены): <b>${lm(only)}</b>`, ""];
+  [...by].sort((a, b) => a[0].localeCompare(b[0], "ru", { numeric: true })).forEach(([t, a]) => { const o = a.filter((p) => !wd(p, 17) && !wd(p, 18)); L.push(`• ${esc(t)}: ${lm(a)}` + (o.length ? ` · только на временной: ${esc(o.map((p) => p.id).join(", "))}` : "")); });
   return L.join("\n");
 }
 async function totalSummary() {
@@ -468,6 +484,7 @@ async function totalSummary() {
     `• Светильники: <b>${lamps}</b> из ${S.reduce((x, p) => x + (+p.kr == 2 ? 2 : +p.kr ? 1 : 0), 0)} (на ${cnt(6)} опорах)`,
     `• СИП протянут: <b>${sipAll} м</b> по карте (отмечен на ${cnt(5)} опорах)`,
     `• Светильников подключено к СИП: <b>${S.filter((p) => wd(p, 17) || wd(p, 18)).reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0)}</b>`,
+    `• Светильников на временной линии: <b>${S.filter((p) => wd(p, 22)).reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0)}</b> (сейчас только на временной: ${S.filter((p) => wd(p, 22) && !wd(p, 17) && !wd(p, 18)).reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0)})`,
     `• Таблички: <b>${cnt(21)}</b> из ${S.length}`,
     `• Заземление: <b>${cnt(11, G)}</b> из ${G.length}`,
     `• Подрезка крон: ${cnt(9) + cnt(14)} опор`,
@@ -867,6 +884,7 @@ async function onMessage(msg: any) {
   const role = u!.role, ed = u!.ed!;
 
   if (/^\/(start|help)/.test(text)) return send(chat, HELP);
+  if (/^\/vremlin|^временн/i.test(text) && !(await findPoles(text)).found.length && !findTp(text, await tpsAll())) return send(chat, await tmpLine());
   if (/^\/sub/.test(text)) {
     await SB.from("bot_users").update({ daily: !u!.daily }).eq("chat_id", from.id);
     return send(chat, !u!.daily ? "Вечерняя сводка включена (в 22:00)." : "Вечерняя сводка выключена.");
@@ -1007,7 +1025,7 @@ async function onMessage(msg: any) {
       const ks = works(rest, role).filter((k) => canEdit(role, k));
       if (ks.length) {
         const { P } = await poles(true);
-        const conn = ks.every((k) => k == 17 || k == 18);
+        const conn = ks.every((k) => k == 17 || k == 18 || k == 22);
         const list = P.filter((p) => String(p.tp) == tp.id && scope(p) && (!conn || wd(p, 6)) && (isRemove(rest) ? ks.some((k) => wd(p, k)) : ks.some((k) => !wd(p, k))));
         if (!list.length) return send(chat, `На ${esc(tpName(tp.id))} нечего ${isRemove(rest) ? "снимать" : "отмечать"}: ${ks.map((k) => SH[k].toLowerCase()).join(", ")}.`);
         const { data: pd } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "mark", payload: { uids: list.map((p) => p.uid), keys: ks, on, day } }).select("id").single();
@@ -1046,7 +1064,7 @@ async function onMessage(msg: any) {
   const on = !isRemove(text), day = dateFrom(text);
   const bad = ks.filter((k) => !canEdit(role, k));
   const ks2 = ks.filter((k) => canEdit(role, k));
-  if (!ks2.length) return send(chat, "Бригада может отмечать только: СИП, светильник, кронштейн, табличку, котлован заземления, подрезку крон, кронирование под СИП, подключение.");
+  if (!ks2.length) return send(chat, "Бригада может отмечать только: СИП, светильник, кронштейн, табличку, временную линию, котлован заземления, подрезку крон, кронирование под СИП, подключение.");
   const list = found.filter((p) => !p.x);
   const { data: pd } = await SB.from("bot_pending").insert({ chat_id: chat, kind: "mark", payload: { uids: list.map((p) => p.uid), keys: ks2, on, day } }).select("id").single();
   const lines = [(on ? "Отметить" : "Снять") + ` <b>${ks2.map((k) => esc(WN[k])).join(", ")}</b>` + (on ? ` датой <b>${dmy(day)}</b>` : "") + ` на ${list.length} опор(ах):`, esc(list.map((p) => p.id).join(", "))];
@@ -1277,7 +1295,7 @@ Deno.serve(async (req) => {
     if (setup) {
       if (setup != (await cfg("admin_code"))) return new Response("bad code", { status: 403 });
       const wh = await tg("setWebhook", { url: FN_URL, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
-      await tg("setMyCommands", { commands: [{ command: "today", description: "Сводка за сегодня" }, { command: "report", description: "Отчёт Excel за день" }, { command: "total", description: "Общее выполнение" }, { command: "tasks", description: "Задания бригаде" }, { command: "zam", description: "Замечания технадзора" }, { command: "prognoz", description: "Прогноз сдачи" }, { command: "sklad", description: "Склад: что докупить" }, { command: "sub", description: "Вечерняя сводка вкл/выкл" }, { command: "help", description: "Как пользоваться" }] });
+      await tg("setMyCommands", { commands: [{ command: "today", description: "Сводка за сегодня" }, { command: "report", description: "Отчёт Excel за день" }, { command: "total", description: "Общее выполнение" }, { command: "tasks", description: "Задания бригаде" }, { command: "zam", description: "Замечания технадзора" }, { command: "prognoz", description: "Прогноз сдачи" }, { command: "sklad", description: "Склад: что докупить" }, { command: "vremlin", description: "Временная линия освещения" }, { command: "sub", description: "Вечерняя сводка вкл/выкл" }, { command: "help", description: "Как пользоваться" }] });
       const me = await tg("getMe", {});
       return new Response(JSON.stringify({ webhook: wh, bot: me.result?.username }, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8" } });
     }
