@@ -56,8 +56,8 @@ async function cfg(key: string) {
 }
 
 // ---------- опоры ----------
-type Pole = { uid: string; id: string; tp: string; n: number; t: string; f: string | null; g: boolean; x: boolean; pp: boolean; lat: number; lon: number; w: Record<string, string> | null; kr: number; ka: number | null; sv: number; done: boolean; date: string | null; note: string | null; h: number | null; ed: string | null };
-const PCOLS = "uid,id,tp,n,t,f,g,x,pp,lat,lon,w,kr,ka,sv,done,date,note,h,ed";
+type Pole = { uid: string; id: string; tp: string; n: number; t: string; f: string | null; g: boolean; x: boolean; sx?: boolean; pp: boolean; lat: number; lon: number; w: Record<string, string> | null; kr: number; ka: number | null; sv: number; done: boolean; date: string | null; note: string | null; h: number | null; ed: string | null };
+const PCOLS = "uid,id,tp,n,t,f,g,x,sx,pp,lat,lon,w,kr,ka,sv,done,date,note,h,ed";
 let PC: { at: number; P: Pole[]; idx: Map<string, Pole> } | null = null;
 function norm(s: string) {
   return s.toLowerCase().replace(/ё/g, "е").replace(/[–—−_]/g, "-").replace(/№/g, "")
@@ -259,16 +259,31 @@ async function sipEdges(): Promise<[string, string, number][]> {
   try { SEC = { at: Date.now(), E: await siteJson("bot/sip_edges.json") }; } catch (e) { console.log("sip_edges", e); if (!SEC) SEC = { at: 0, E: [] }; }
   return SEC.E;
 }
-async function sipDay(day: string, P: Pole[]) {
+// Иль, 11.12.2026: пролёт протянут, если отмечен сам пролёт (таблица spans, sd — «СИП протянут по линии»)
+// или СИП отмечен на обоих концах; старая опора с «СИП по ней» (x+sx) — полноценный конец.
+const dead = (p: Pole) => !!p.x && !p.sx;
+const spKey = (a: string, b: string) => (a < b ? a + "|" + b : b + "|" + a);
+async function spanSd() {
+  const { data } = await SB.from("spans").select("uid,sd").not("sd", "is", null).limit(5000);
+  return new Map(((data || []) as { uid: string; sd: string }[]).map((r) => [r.uid, String(r.sd).slice(0, 10)]));
+}
+// дата, когда пролёт стал протянутым ("" — не протянут)
+function spanDate(a: Pole, b: Pole, SD: Map<string, string>) {
+  const s = SD.get(spKey(a.uid, b.uid));
+  if (s) return s;
+  const da = (wd(a, 5) || "").slice(0, 10), db = (wd(b, 5) || "").slice(0, 10);
+  if (!/^\d{4}/.test(da) || !/^\d{4}/.test(db)) return "";
+  return da > db ? da : db;
+}
+async function sipDay(day: string, P: Pole[], SD0?: Map<string, string>) {
   const U = new Map(P.map((p) => [p.uid, p]));
   const E = await sipEdges();
+  const SD = SD0 || (await spanSd());
   const spans: { a: Pole; b: Pole; len: number }[] = [];
   for (const [ua, ub, len] of E) {
     const a = U.get(ua), b = U.get(ub);
-    if (!a || !b || a.x || b.x) continue;
-    const da = (wd(a, 5) || "").slice(0, 10), db = (wd(b, 5) || "").slice(0, 10);
-    if (!/^\d{4}/.test(da) || !/^\d{4}/.test(db)) continue;
-    if ((da > db ? da : db) != day) continue;
+    if (!a || !b || dead(a) || dead(b)) continue;
+    if (spanDate(a, b, SD) != day) continue;
     spans.push({ a, b, len: +len || 0 });
   }
   const m = spans.reduce((x, s) => x + s.len, 0);
@@ -444,7 +459,8 @@ async function totalSummary() {
   const lamps = S.filter((p) => wd(p, 6)).reduce((x, p) => x + (+p.kr == 2 ? 2 : 1), 0);
   const G = S.filter((p) => p.g);
   const U = new Map(P.map((p) => [p.uid, p]));
-  const sipAll = Math.ceil((await sipEdges()).reduce((x, [a, b, l]) => { const A = U.get(a), B = U.get(b); return x + (A && B && !A.x && !B.x && wd(A, 5) && wd(B, 5) ? +l || 0 : 0); }, 0));
+  const SD = await spanSd();
+  const sipAll = Math.ceil((await sipEdges()).reduce((x, [a, b, l]) => { const A = U.get(a), B = U.get(b); return x + (A && B && !dead(A) && !dead(B) && spanDate(A, B, SD) ? +l || 0 : 0); }, 0));
   const L = [`📈 <b>Общее выполнение (этап 1) на ${dmy(msk())}</b>`, "",
     `• Опоры установлены: <b>${cnt(4)}</b> из ${S.length}`,
     `• Цоколи: <b>${cnt(16)}</b> из ${S.length}`,
@@ -743,15 +759,16 @@ async function forecast(short = false) {
   const S = P.filter(scope);
   const U = new Map(P.map((p) => [p.uid, p]));
   const E = await sipEdges();
+  const SD = await spanSd();
   let mAll = 0, mDone = 0;
-  for (const [a, b, l] of E) { const A = U.get(a), B = U.get(b); if (!A || !B || A.x || B.x) continue; mAll += +l || 0; if (wd(A, 5) && wd(B, 5)) mDone += +l || 0; }
+  for (const [a, b, l] of E) { const A = U.get(a), B = U.get(b); if (!A || !B || dead(A) || dead(B)) continue; mAll += +l || 0; if (spanDate(A, B, SD)) mDone += +l || 0; }
   const lamps = S.reduce((x, p) => x + lampsOf(p), 0), conn = S.filter((p) => wd(p, 17) || wd(p, 18)).reduce((x, p) => x + lampsOf(p), 0);
   const T = await tpsAll();
   const cabLeft = T.filter((t) => !t.w?.["1"]), shLeft = T.filter((t) => !t.w?.["2"]);
   // темп: последние 7 дней (включая сегодня)
   const days = [...Array(7)].map((_, i) => msk(-i));
   const sipD: number[] = [], conD: number[] = [];
-  for (const d of days) { sipD.push((await sipDay(d, P)).m); conD.push(S.filter((p) => [17, 18].some((k) => String(wd(p, k)).slice(0, 10) == d)).reduce((x, p) => x + lampsOf(p), 0)); }
+  for (const d of days) { sipD.push((await sipDay(d, P, SD)).m); conD.push(S.filter((p) => [17, 18].some((k) => String(wd(p, k)).slice(0, 10) == d)).reduce((x, p) => x + lampsOf(p), 0)); }
   const cabD = T.filter((t) => days.includes(String(t.w?.["1"] || "").slice(0, 10))).length;
   const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
   const eta = (left: number, rate: number) => { if (left <= 0.5) return "✅ готово"; if (rate <= 0) return "темпа нет — дату не посчитать"; const n = Math.ceil(left / rate); return "≈ " + dmy(msk(n)) + ` (${n} дн.)`; };
