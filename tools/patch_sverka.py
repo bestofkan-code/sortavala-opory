@@ -104,7 +104,7 @@ function swrIco(p){if(mode!='sk'||!swrEl(p))return '';const r=swrSt(p);let v='';
  else v+=`<circle r="14.6" fill="none" stroke="${r.bad?'#ef4444':r.full?'#22c55e':'#f59e0b'}" stroke-width="3.4"/>`;
  if(r.bad)v+=`<circle cx="12" cy="-12" r="6.6" fill="#dc2626" stroke="#fff" stroke-width="1.2"/><text x="12" y="-8.7" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">${r.bad}</text>`;
  if(r.unm.length)v+='<circle cx="-12" cy="-12" r="4.6" fill="#3b82f6" stroke="#fff" stroke-width="1.2"/>';return v}
-function swrVis(p){if(mode!='sk'||!SWRF)return true;if(!swrEl(p))return false;const r=swrSt(p);
+function swrVis(p){if(mode!='sk')return true;if(!swrEl(p))return false;if(!SWRF)return true;const r=swrSt(p);
  if(SWRF=='no')return !r.has;if(SWRF=='part')return r.has&&!r.full;if(SWRF=='bad')return r.bad>0;if(SWRF=='ok')return r.has&&r.full&&!r.bad;if(SWRF=='unm')return r.unm.length>0;return true}
 function swrTxt(p){if(!swrEl(p))return '';const s=p.sk;if(!s)return '';const r=swrSt(p),dt=s.d?s.d.split('-').reverse().join('.'):'';
  return `<div style="font-size:11.5px;margin:3px 0;color:${r.bad?'#f87171':r.full?'#4ade80':'#fbbf24'}">Сверка работ ${esc(dt)}${s.e?' · '+esc(s.e):''}: ${r.bad?'недоделки — '+esc(r.no.concat(r.ty).join('; ')):r.full?'всё на месте':'сверена не полностью'}${r.unm.length?' <span style="color:#60a5fa">· на карте не отмечено: '+esc(r.unm.join(', '))+'</span>':''}${s.c?' · '+esc(s.c):''}</div>`}
