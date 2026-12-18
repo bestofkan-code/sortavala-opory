@@ -1682,7 +1682,7 @@ $('parea').onchange=paInfo;setTimeout(paInfo,1500);
 var NOMOVE=false;function nmSet(v){NOMOVE=!!v;const b=document.querySelector('#modes [data-m="add"]');if(b)b.style.display=NOMOVE?'none':'';if(NOMOVE&&typeof mode!='undefined'&&mode=='add'){const v=document.querySelector('#modes [data-m="view"]');if(v)v.click()}}
 async function nmCheck(){if(RO||!SESS||!CF){nmSet(false);return}try{await authFresh();if(!SESS)return nmSet(false);const r=await fetch(CF.u+'/rest/v1/rpc/is_nomove',{method:'POST',headers:{apikey:CF.k,Authorization:'Bearer '+SESS.at,'Content-Type':'application/json'},body:'{}'});if(r.ok)nmSet((await r.json())===true)}catch(e){}}
 function nmDeny(w){toast('Вам запрещено '+w+' опоры');}
-var USERS=[['Иль','il'],['Никита','nikita'],['Леонид','leonid'],['Женя','zhenya']],ADOM='@sortavala-opory.ru',AUTHP=null;
+var USERS=[['Иль','il'],['Никита','nikita'],['Леонид','leonid'],['Женя','zhenya'],['Шингур','shingur'],['Ким','kim']],ADOM='@sortavala-opory.ru',AUTHP=null;
 try{SESS=JSON.parse(localStorage.getItem(KEY+'_auth')||'null')}catch(e){SESS=null}
 function authSave(){try{SESS?localStorage.setItem(KEY+'_auth',JSON.stringify(SESS)):localStorage.removeItem(KEY+'_auth')}catch(e){}}
 async function authReq(body,grant){const r=await fetch(CF.u+'/auth/v1/token?grant_type='+grant,{method:'POST',headers:{apikey:CF.k,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error_description||j.msg||j.message||j.error||('код '+r.status));e.code=r.status;throw e}return j}
