@@ -7,4 +7,5 @@
 - `prosmotr.html` — только просмотр, данные обновляются автоматически
 - `supabase_schema.sql` — схема таблиц `poles`, `draws`, `history` для новой базы
 
-Сайт: https://bestofkan-code.github.io/sortavala-opory/
+Сайт: https://sortavala-opory.website.yandexcloud.net/ (Яндекс Облако, основной)  
+Запасной: https://bestofkan-code.github.io/sortavala-opory/

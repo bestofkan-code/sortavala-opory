@@ -9,7 +9,7 @@ const SURL = Deno.env.get("SUPABASE_URL") || "";
 const SB = createClient(SURL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", { auth: { persistSession: false } });
 const API = "https://api.telegram.org/bot" + TOKEN;
 const FN_URL = SURL + "/functions/v1/tg-bot";
-const MAP = "https://bestofkan-code.github.io/sortavala-opory/";
+const MAP = "https://sortavala-opory.website.yandexcloud.net/"; // сайт в Яндекс Облаке, без VPN (Иль, 20.12.2026). Запасной: https://bestofkan-code.github.io/sortavala-opory/
 
 const NAMES = ["Иль", "Женя", "Леонид", "Никита"];
 const CREW = "Начальник участка";

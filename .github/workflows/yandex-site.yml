@@ -51,5 +51,5 @@ jobs:
           aws s3 sync lib "$BUCKET/lib" --endpoint-url "$EP" --delete --cache-control "public, max-age=86400"
           aws s3 sync data/mirror/photos "$BUCKET/data/mirror/photos" --endpoint-url "$EP" --cache-control "public, max-age=86400"
           # страницы, sw.js и копия данных — всегда проверять свежесть
-          aws s3 sync . "$BUCKET" --endpoint-url "$EP" --delete "${EXC[@]}" --exclude "lib/*" --exclude "data/mirror/photos/*" --cache-control "no-cache"
+          aws s3 sync . "$BUCKET" --endpoint-url "$EP" --delete "${EXC[@]}" --exclude "lib/*" --exclude "data/mirror/photos/*" --include "bot/*.json" --cache-control "no-cache"
           echo "Готово: https://sortavala-opory.website.yandexcloud.net"
