@@ -105,3 +105,14 @@ jobs:
             sleep 5
           done
           exit 1
+
+      - name: Копия данных в Яндекс Облако
+        if: always()
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.YC_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET }}
+          AWS_DEFAULT_REGION: ru-central1
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then echo "Секреты YC не заданы — пропуск"; exit 0; fi
+          aws s3 sync data/mirror/photos s3://sortavala-opory/data/mirror/photos --endpoint-url https://storage.yandexcloud.net --cache-control "public, max-age=86400" --only-show-errors
+          aws s3 sync data/mirror s3://sortavala-opory/data/mirror --endpoint-url https://storage.yandexcloud.net --exclude "photos/*" --cache-control "no-cache" --only-show-errors

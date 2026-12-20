@@ -1,0 +1,51 @@
+name: Сайт в Яндекс Облаке
+
+# Копирует сайт карты в бакет Object Storage «sortavala-opory» (Яндекс Облако),
+# чтобы карта открывалась из России без VPN и без задержек GitHub:
+#   https://sortavala-opory.website.yandexcloud.net
+# Ключ сервисного аккаунта github-deploy (роль storage.editor) — в секретах репозитория
+# YC_KEY_ID и YC_SECRET. Пока секретов нет, шаг копирования пропускается.
+# Копия данных (data/mirror) дополнительно копируется из mirror.yml после каждого обновления.
+# Иль, 20.12.2026
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: yandex-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.YC_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET }}
+      AWS_DEFAULT_REGION: ru-central1
+      BUCKET: s3://sortavala-opory
+      EP: https://storage.yandexcloud.net
+    steps:
+      - name: Есть ли ключ
+        id: k
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "Секреты YC_KEY_ID / YC_SECRET не заданы — копирование пропущено"; echo "ok=0" >> $GITHUB_OUTPUT
+          else echo "ok=1" >> $GITHUB_OUTPUT; fi
+
+      - uses: actions/checkout@v4
+        if: steps.k.outputs.ok == '1'
+        with:
+          ref: main
+
+      - name: Скопировать в бакет
+        if: steps.k.outputs.ok == '1'
+        run: |
+          EXC=(--exclude ".git/*" --exclude ".github/*" --exclude "tools/*" --exclude "bot/*" --exclude "*.sql" --exclude "*.md" --exclude "*.py")
+          # библиотеки, шрифты и фото меняются редко — пусть кешируются на сутки
+          aws s3 sync lib "$BUCKET/lib" --endpoint-url "$EP" --delete --cache-control "public, max-age=86400"
+          aws s3 sync data/mirror/photos "$BUCKET/data/mirror/photos" --endpoint-url "$EP" --cache-control "public, max-age=86400"
+          # страницы, sw.js и копия данных — всегда проверять свежесть
+          aws s3 sync . "$BUCKET" --endpoint-url "$EP" --delete "${EXC[@]}" --exclude "lib/*" --exclude "data/mirror/photos/*" --cache-control "no-cache"
+          echo "Готово: https://sortavala-opory.website.yandexcloud.net"
