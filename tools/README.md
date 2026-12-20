@@ -133,3 +133,4 @@ create policy wz_write on public.work_zones for all to authenticated using (not 
 - patch_sverka_compact.py — компактное меню сверки (плитки 2 колонки) + копирование координат, 20.12.2026
 - patch_ws_noflash.py — без мелькания старой панели при загрузке, xlsx с defer, 20.12.2026
 - patch_yandex_default.py — подложка по умолчанию Яндекс карта на всех картах, выбор запоминается, 20.12.2026
+- patch_authgate.py — вход обязателен на всех страницах (lib/authgate.js), убран «просмотр без входа»; публичная копия data/mirror и mirror.yml удалены, 20.12.2026
