@@ -42,6 +42,7 @@ jobs:
       - name: Скопировать в бакет
         if: steps.k.outputs.ok == '1'
         run: |
+          export AWS_ACCESS_KEY_ID="$(printf %s "$AWS_ACCESS_KEY_ID" | tr -d '[:space:]')" AWS_SECRET_ACCESS_KEY="$(printf %s "$AWS_SECRET_ACCESS_KEY" | tr -d '[:space:]')"  # убрать случайные пробелы/переводы строк из секретов
           EXC=(--exclude ".git/*" --exclude ".github/*" --exclude "tools/*" --exclude "bot/*" --exclude "*.sql" --exclude "*.md" --exclude "*.py")
           # библиотеки, шрифты и фото меняются редко — пусть кешируются на сутки
           aws s3 sync lib "$BUCKET/lib" --endpoint-url "$EP" --delete --cache-control "public, max-age=86400"

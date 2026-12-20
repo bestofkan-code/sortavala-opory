@@ -114,5 +114,6 @@ jobs:
           AWS_DEFAULT_REGION: ru-central1
         run: |
           if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then echo "Секреты YC не заданы — пропуск"; exit 0; fi
+          export AWS_ACCESS_KEY_ID="$(printf %s "$AWS_ACCESS_KEY_ID" | tr -d '[:space:]')" AWS_SECRET_ACCESS_KEY="$(printf %s "$AWS_SECRET_ACCESS_KEY" | tr -d '[:space:]')"  # убрать случайные пробелы/переводы строк из секретов
           aws s3 sync data/mirror/photos s3://sortavala-opory/data/mirror/photos --endpoint-url https://storage.yandexcloud.net --cache-control "public, max-age=86400" --only-show-errors
           aws s3 sync data/mirror s3://sortavala-opory/data/mirror --endpoint-url https://storage.yandexcloud.net --exclude "photos/*" --cache-control "no-cache" --only-show-errors
