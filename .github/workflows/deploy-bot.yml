@@ -43,4 +43,4 @@ jobs:
           cp bot/texts.ts /tmp/sb/supabase/functions/tg-bot/texts.ts
           cd /tmp/sb
           printf 'project_id = "sortavala"\n\n[functions.tg-bot]\nverify_jwt = false\n' > supabase/config.toml
-          supabase functions deploy tg-bot --project-ref "$REF" --no-verify-jwt --use-api
+          supabase functions deploy tg-bot --project-ref "$REF" --no-verify-jwt --use-api --yes
