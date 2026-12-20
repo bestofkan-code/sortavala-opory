@@ -32,7 +32,10 @@ jobs:
         run: |
           if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
             echo "Секреты YC_KEY_ID / YC_SECRET не заданы — копирование пропущено"; echo "ok=0" >> $GITHUB_OUTPUT
-          else echo "ok=1" >> $GITHUB_OUTPUT; fi
+          else echo "ok=1" >> $GITHUB_OUTPUT
+            I=$(printf %s "$AWS_ACCESS_KEY_ID" | tr -d '[:space:]'); S=$(printf %s "$AWS_SECRET_ACCESS_KEY" | tr -d '[:space:]')
+            echo "Длина YC_KEY_ID: ${#I} (ожидается 25), YC_SECRET: ${#S} (ожидается 40); совпадают: $([ "$I" = "$S" ] && echo да || echo нет)"
+          fi
 
       - uses: actions/checkout@v4
         if: steps.k.outputs.ok == '1'
