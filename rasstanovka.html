@@ -92,6 +92,9 @@ select,input[type=text],input[type=date]{width:100%;min-height:44px;font-size:16
 <h2 class="lh">Разнорабочие</h2>
 <div class="sum" id="lsum"></div>
 <div class="labs" id="labs"></div>
+<h2 class="lh">Водители манипулятора</h2>
+<div class="sum" id="msum"></div>
+<div class="labs" id="mdrs"></div>
 </section>
 
 <style>
@@ -134,6 +137,8 @@ tfoot td{font-weight:700}
 <div class="tw"><table id="tgl" class="gr"></table></div>
 <h3 style="margin:0 0 8px">Разнорабочие</h3>
 <div class="tw"><table id="tgr" class="gr"></table></div>
+<h3 style="margin:0 0 8px">Водители манипулятора</h3>
+<div class="tw"><table id="tgm" class="gr"></table></div>
 <div id="popbg" hidden></div>
 <div id="pop" class="gr" hidden role="dialog" aria-label="Статус на день"></div>
 </section>
@@ -145,6 +150,8 @@ tfoot td{font-weight:700}
 <div class="tw"><table id="tl"></table></div>
 <h3 style="margin:0 0 8px">Разнорабочие</h3>
 <div class="tw"><table id="tr"></table></div>
+<h3 style="margin:0 0 8px">Водители манипулятора</h3>
+<div class="tw"><table id="tm"></table></div>
 </section>
 
 <style>
@@ -164,6 +171,7 @@ tfoot td{font-weight:700}
 <div class="box"><h2>Автовышки и водители</h2><div id="rl"></div><form class="add" id="al"><input type="text" id="nl" placeholder="Название новой вышки"><button class="btn">Добавить</button></form></div>
 <div class="box"><h2>Рабочие дни</h2><div id="rd"></div><form class="add" id="ad"><input type="date" id="nd"><button class="btn">Добавить</button></form><p class="hint">Выходные не добавляй — в расстановке будут только эти дни.</p></div>
 <div class="box"><h2>Разнорабочие</h2><div id="rr"></div><form class="add" id="ar"><input type="text" id="nr" placeholder="Имя разнорабочего"><button class="btn">Добавить</button></form></div>
+<div class="box"><h2>Водители манипулятора</h2><div id="rm"></div><form class="add" id="am"><input type="text" id="nm" placeholder="Имя водителя"><button class="btn">Добавить</button></form></div>
 <div class="box"><h2>Виды работ разнорабочих</h2><div id="rlw"></div><form class="add" id="alw"><input type="text" id="nlw" placeholder="Новый вид работ"><button class="btn">Добавить</button></form></div>
 <div class="box"><h2>Виды работ</h2><div id="rw"></div><form class="add" id="aw"><input type="text" id="nw" placeholder="Новый вид работ"><button class="btn">Добавить</button></form></div>
 </div>
@@ -194,7 +202,7 @@ const MAX=2;
 const ST=['смена','выходной','больничный','отпуск'];
 const off=(d,p)=>((graph[d]||{})[p])||'';
 const LST=['работает','выходной','ремонт','нет водителя'];
-const nameOf=id=>pname(id)||((cfg.laborers||[]).find(x=>x.id===id)||{}).name;
+const nameOf=id=>pname(id)||([...(cfg.laborers||[]),...(cfg.mdrivers||[])].find(x=>x.id===id)||{}).name;
 const lab=(d,id)=>((labd[d]||{})[id])||{works:[],note:''};
 function saveLab(d){put('lab:'+d,{date:d,a:labd[d]||{}})}
 function lstats(d){const L=cfg.laborers||[],on=L.filter(x=>!off(d,x.id)),busy=on.filter(x=>(lab(d,x.id).works||[]).length),free=on.filter(x=>!(lab(d,x.id).works||[]).length);return{on,busy,free,away:L.filter(x=>off(d,x.id))}}
@@ -279,6 +287,12 @@ ${dbl.length?`<div class="warn">${esc(dbl.join(', '))} стоит ещё на д
     return`<article class="lab${o?' off':''}"><header><h3>${esc(x.name)}</h3><span class="st${!o&&(a.works||[]).length?' on':''}" style="--c:#8d6e63">${o?esc(o):(a.works||[]).length?'при деле':'без задания'}</span></header>
 ${o?'':`<div class="works">${(cfg.lworks||[]).map(w=>`<button data-r="${esc(x.id)}" data-w="${esc(w)}" aria-pressed="${(a.works||[]).includes(w)}">${esc(w)}</button>`).join('')}</div>
 <input type="text" data-r="${esc(x.id)}" data-n="1" placeholder="Примечание (с какой вышкой, где…)" value="${esc(a.note||'')}">`}</article>`}).join('');
+  const M=cfg.mdrivers||[],mon=M.filter(x=>!off(cur,x.id)),moff=M.filter(x=>off(cur,x.id));
+  $('#msum').innerHTML=M.length?`<div class="fig"><span>На смене</span><b>${mon.length}</b> из ${M.length}<div class="names">${esc(mon.map(x=>x.name).join(', ')||'никого')}</div></div>
+<div class="fig"><span>Не на смене</span><b>${moff.length}</b><div class="names">${esc(moff.map(x=>x.name+' — '+off(cur,x.id)).join(', ')||'все на смене')}</div></div>`:'<p class="hint">Добавь водителей манипулятора в «Справочнике».</p>';
+  $('#mdrs').innerHTML=M.map(x=>{const o=off(cur,x.id),a=lab(cur,x.id);
+    return`<article class="lab${o?' off':''}" style="border-left-color:${o?'var(--line)':'#455a64'}"><header><h3>${esc(x.name)}</h3><span class="st${o?'':' on'}" style="--c:#455a64">${o?esc(o):'на смене'}</span></header>
+${o?'':`<input type="text" data-r="${esc(x.id)}" data-n="1" placeholder="Где работает манипулятор (адрес, ТП, что везёт)" value="${esc(a.note||'')}">`}</article>`}).join('');
 }
 
 function rSum(){
@@ -294,6 +308,8 @@ function rSum(){
   $('#tl').innerHTML=head2+'<tbody>'+rows2+'</tbody>'+foot2;
   const L=cfg.laborers||[];
   $('#tr').innerHTML=`<thead><tr><th>Разнорабочий</th>${ds.map(d=>`<th>${esc(fd(d))}</th>`).join('')}</tr></thead><tbody>${L.map(x=>`<tr><td>${esc(x.name)}</td>${ds.map(d=>{const o=off(d,x.id),w=lab(d,x.id).works||[];return o?`<td class="idle">${esc(o)}</td>`:w.length?`<td>${esc(w.join(', '))}</td>`:'<td class="bad">без задания</td>'}).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>С заданием</td>${ds.map(d=>`<td>${lstats(d).busy.length}</td>`).join('')}</tr><tr><td>Без задания</td>${ds.map(d=>{const n=lstats(d).free.length;return`<td class="${n?'bad':''}">${n}</td>`}).join('')}</tr></tfoot>`;
+  const M=cfg.mdrivers||[];
+  $('#tm').innerHTML=`<thead><tr><th>Водитель манипулятора</th>${ds.map(d=>`<th>${esc(fd(d))}</th>`).join('')}</tr></thead><tbody>${M.map(x=>`<tr><td>${esc(x.name)}</td>${ds.map(d=>{const o=off(d,x.id),n=lab(d,x.id).note;return o?`<td class="idle">${esc(o)}</td>`:`<td>${esc(n||'смена')}</td>`}).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>На смене</td>${ds.map(d=>`<td>${M.filter(x=>!off(d,x.id)).length}</td>`).join('')}</tr></tfoot>`;
 }
 
 function rGr(){
@@ -308,6 +324,8 @@ function rGr(){
   $('#tgl').innerHTML=head2+'<tbody>'+rows2+'</tbody>'+foot2;
   const L=cfg.laborers||[];
   $('#tgr').innerHTML=`<thead><tr><th>Разнорабочий</th>${ds.map(d=>`<th>${esc(fd(d))}</th>`).join('')}</tr></thead><tbody>${L.map(x=>`<tr><td>${esc(x.name)}</td>${ds.map(d=>{const i=Math.max(0,ST.indexOf(off(d,x.id)||'смена'));return`<td><button class="s${i}" data-gd="${esc(d)}" data-gp="${esc(x.id)}">${ST[i]}</button></td>`}).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>На смене</td>${ds.map(d=>`<td>${lstats(d).on.length}</td>`).join('')}</tr></tfoot>`;
+  const M=cfg.mdrivers||[];
+  $('#tgm').innerHTML=`<thead><tr><th>Водитель манипулятора</th>${ds.map(d=>`<th>${esc(fd(d))}</th>`).join('')}</tr></thead><tbody>${M.map(x=>`<tr><td>${esc(x.name)}</td>${ds.map(d=>{const i=Math.max(0,ST.indexOf(off(d,x.id)||'смена'));return`<td><button class="s${i}" data-gd="${esc(d)}" data-gp="${esc(x.id)}">${ST[i]}</button></td>`}).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>На смене</td>${ds.map(d=>`<td>${M.filter(x=>!off(d,x.id)).length}</td>`).join('')}</tr></tfoot>`;
 }
 
 const pop=$('#pop');let pk=null,popAt=0;
@@ -330,6 +348,7 @@ const openPop=e=>{
 $('#tg').addEventListener('click',openPop);
 $('#tgl').addEventListener('click',openPop);
 $('#tgr').addEventListener('click',openPop);
+$('#tgm').addEventListener('click',openPop);
 pop.addEventListener('click',e=>{
   e.stopPropagation();const b=e.target.closest('button[data-st]');if(!b||!pk)return;
   const{d,id,isL}=pk,G=isL?lgraph:graph,o={...(G[d]||{})};
@@ -344,6 +363,7 @@ function rRef(){
   $('#rl').innerHTML=cfg.lifts.map(l=>`<div class="row"><input type="text" data-rln="${esc(l.id)}" value="${esc(l.name)}" aria-label="Вышка"><input type="text" data-rld="${esc(l.id)}" value="${esc(l.driver||'')}" placeholder="Водитель" aria-label="Водитель"><button class="x" data-xl="${esc(l.id)}" aria-label="Удалить ${esc(l.name)}">×</button></div>`).join('');
   $('#rd').innerHTML=cfg.dates.map(d=>`<div class="row"><span style="flex:1">${esc(fd(d))}.${esc(d.slice(0,4))}</span><button class="x" data-xd="${esc(d)}" aria-label="Убрать день">×</button></div>`).join('');
   $('#rr').innerHTML=(cfg.laborers||[]).map(p=>`<div class="row"><input type="text" data-rr="${esc(p.id)}" value="${esc(p.name)}" aria-label="Имя"><button class="x" data-xr="${esc(p.id)}" aria-label="Удалить ${esc(p.name)}">×</button></div>`).join('');
+  $('#rm').innerHTML=(cfg.mdrivers||[]).map(p=>`<div class="row"><input type="text" data-rm="${esc(p.id)}" value="${esc(p.name)}" aria-label="Имя"><button class="x" data-xm="${esc(p.id)}" aria-label="Удалить ${esc(p.name)}">×</button></div>`).join('');
   $('#rlw').innerHTML=(cfg.lworks||[]).map((w,i)=>`<div class="row"><input type="text" data-rlw="${i}" value="${esc(w)}" aria-label="Вид работ"><button class="x" data-xlw="${i}" aria-label="Удалить">×</button></div>`).join('');
   $('#rw').innerHTML=cfg.works.map((w,i)=>`<div class="row"><input type="text" data-rw="${i}" value="${esc(w)}" aria-label="Вид работ"><button class="x" data-xw="${i}" aria-label="Удалить">×</button></div>`).join('');
 }
@@ -393,6 +413,7 @@ $('#vref').addEventListener('change',e=>{
   else if(t.dataset.rw!==undefined&&v)cfg.works[+t.dataset.rw]=v;
   else if(t.dataset.rr&&v&&(p=cfg.laborers.find(x=>x.id===t.dataset.rr)))p.name=v;
   else if(t.dataset.rlw!==undefined&&v)cfg.lworks[+t.dataset.rlw]=v;
+  else if(t.dataset.rm&&v&&(p=cfg.mdrivers.find(x=>x.id===t.dataset.rm)))p.name=v;
   else return;
   saveCfg();
 });
@@ -404,6 +425,7 @@ $('#vref').addEventListener('click',e=>{
   else if(d.xw)cfg.works.splice(+d.xw,1);
   else if(d.xr)cfg.laborers=cfg.laborers.filter(x=>x.id!==d.xr);
   else if(d.xlw)cfg.lworks.splice(+d.xlw,1);
+  else if(d.xm)cfg.mdrivers=cfg.mdrivers.filter(x=>x.id!==d.xm);
   saveCfg();render();
 });
 const addf=(f,i,fn)=>$(f).addEventListener('submit',e=>{e.preventDefault();const v=$(i).value.trim();if(!v||!cfg)return;fn(v);$(i).value='';saveCfg();$(i).blur();render()});
@@ -412,6 +434,8 @@ addf('#al','#nl',v=>cfg.lifts.push({id:uid(),name:v,driver:''}));
 addf('#ad','#nd',v=>{if(!cfg.dates.includes(v)){cfg.dates.push(v);cfg.dates.sort()}});
 addf('#aw','#nw',v=>{if(!cfg.works.includes(v))cfg.works.push(v)});
 addf('#ar','#nr',v=>cfg.laborers.push({id:'r'+uid(),name:v}));
+addf('#am','#nm',v=>cfg.mdrivers.push({id:'m'+uid(),name:v}));
+$('#mdrs').addEventListener('change',e=>{const t=e.target;if(!t.dataset.n)return;const id=t.dataset.r,a={...lab(cur,id)};a.note=t.value.trim();labd[cur]={...(labd[cur]||{}),[id]:a};saveLab(cur)});
 addf('#alw','#nlw',v=>{if(!cfg.lworks.includes(v))cfg.lworks.push(v)});
 $('#labs').addEventListener('click',e=>{const b=e.target.closest('button[data-w]');if(!b)return;const id=b.dataset.r,a={...lab(cur,id)},w=new Set(a.works||[]);w.has(b.dataset.w)?w.delete(b.dataset.w):w.add(b.dataset.w);a.works=(cfg.lworks||[]).filter(x=>w.has(x));labd[cur]={...(labd[cur]||{}),[id]:a};saveLab(cur);render()});
 $('#labs').addEventListener('change',e=>{const t=e.target;if(!t.dataset.n)return;const id=t.dataset.r,a={...lab(cur,id)};a.note=t.value.trim();labd[cur]={...(labd[cur]||{}),[id]:a};saveLab(cur)});
@@ -419,6 +443,7 @@ $('#labs').addEventListener('change',e=>{const t=e.target;if(!t.dataset.n)return
 $('#copy').addEventListener('click',()=>{
   const L=[['Дата','Автовышка','Водитель','Монтажник 1','Монтажник 2','Что делают','Примечание'].join('\t')];
   for(const d of cfg.dates)for(const l of cfg.lifts){const s=slot(d,l.id),pp=(s.people||[]).map(pname).filter(Boolean);L.push([fd(d),l.name,l.driver||'',pp[0]||'',pp[1]||'',(s.works||[]).join(', '),(s.note||'').replace(/\s+/g,' ')].join('\t'))}
+  for(const d of cfg.dates)for(const x of cfg.mdrivers||[]){if(off(d,x.id))continue;L.push([fd(d),'Манипулятор',x.name,'','','',(lab(d,x.id).note||'').replace(/\s+/g,' ')].join('\t'))}
   for(const d of cfg.dates)for(const x of cfg.laborers||[]){if(off(d,x.id))continue;const a=lab(d,x.id);L.push([fd(d),'Разнорабочий','',x.name,'',(a.works||[]).join(', '),(a.note||'').replace(/\s+/g,' ')].join('\t'))}
   navigator.clipboard.writeText(L.join('\n')).then(()=>$('#copied').textContent='Скопировано — вставь в Excel',()=>$('#copied').textContent='Не удалось скопировать');
 });
@@ -444,7 +469,7 @@ function apply(rows){
     else if(x.id.startsWith('lab:')&&v.date)lb[v.date]={...(v.a||{})};
     else if(x.id.startsWith('graph:')&&v.date){g[v.date]={...(v.off||{})};lg[v.date]={...(v.loff||{})}}}
   if(!c){status('Справочник пуст.');return}
-  cfg={people:(c.people||[]).map(x=>({...x})),lifts:(c.lifts||[]).map(x=>({...x})),dates:[...(c.dates||[])],works:[...(c.works||[])],laborers:(c.laborers||[]).map(x=>({...x})),lworks:[...(c.lworks||['Стропальщик к манипулятору','Установщик табличек'])]};
+  cfg={people:(c.people||[]).map(x=>({...x})),lifts:(c.lifts||[]).map(x=>({...x})),dates:[...(c.dates||[])],works:[...(c.works||[])],laborers:(c.laborers||[]).map(x=>({...x})),mdrivers:(c.mdrivers||[]).map(x=>({...x})),lworks:[...(c.lworks||['Стропальщик к манипулятору','Установщик табличек'])]};
   slots=n;graph=g;lgraph=lg;labd=lb;gotCfg=gotSlots=true;
   const sb=$('#status');if(sb.dataset.load)status('');sb.dataset.load='';
   if(!edId&&(typeof pk==='undefined'||!pk))render();
