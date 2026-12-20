@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><script src="lib/gw.js"></script><script src="lib/authgate.js?v=1"></script><meta name="robots" content="noindex,nofollow,noarchive"><meta name="yandex" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Расстановка по автовышкам — карта опор</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@600;700&family=Roboto:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ee,#15181a);--card:light-dark(#fff,#1f2427);--ink:light-dark(#1b1f22,#eef0f1);--mut:light-dark(#646b70,#9aa3a8);--line:light-dark(#dcd8d0,#33393d);--asph:#22272b;--sig:#ffc400;--red:light-dark(#c62828,#ff6b6b);--redbg:light-dark(#fdecea,#3a1f1f);--ok:light-dark(#1b7a3a,#5fd38a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Roboto Condensed",Roboto,sans-serif;line-height:1.05;margin:0}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sig);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--asph);color:#fff;border-bottom:6px solid var(--sig)}
+.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding-block:14px}
+.top h1{font-size:clamp(26px,4vw,40px);flex:1 1 280px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.maplink{color:#fff;text-decoration:none;border:2px solid #555c61;border-radius:8px;padding:9px 14px;min-height:44px;display:inline-flex;align-items:center;font-weight:500}
+.maplink:hover{border-color:var(--sig)}
+.tabs button{background:transparent;border:2px solid #555c61;color:#fff;border-radius:8px;padding:9px 14px;min-height:44px;font-weight:500}
+.tabs button[aria-pressed=true]{background:var(--sig);border-color:var(--sig);color:#1b1f22}
+#status{padding:12px 0;color:var(--mut)}
+</style>
+<header class="top"><div class="wrap">
+<h1>Расстановка по автовышкам</h1>
+<a class="maplink" href="redaktor.html">← Карта опор</a>
+<nav class="tabs" id="tabs">
+<button data-v="day" aria-pressed="true">День</button>
+<button data-v="gr" aria-pressed="false">График</button>
+<button data-v="sum" aria-pressed="false">Сводка</button>
+<button data-v="ref" aria-pressed="false">Справочник</button>
+</nav>
+</div></header>
+
+<style>
+.days{display:flex;gap:8px;overflow-x:auto;padding:14px 0 10px;scroll-snap-type:x proximity}
+.days button{flex:none;scroll-snap-align:start;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px;min-height:56px;text-align:left;line-height:1.2}
+.days button b{display:block;font-family:"Roboto Condensed",sans-serif;font-size:18px}
+.days button small{color:var(--mut);font-size:13px}
+.days button[aria-pressed=true]{border-color:#1e9e4a;background:#1e9e4a;color:#fff;box-shadow:0 0 0 3px light-dark(#bfe8cc,#1d4a2c)}
+.days button[aria-pressed=true] b::before{content:"✓ "}
+.days button[aria-pressed=true] small{color:#e3f5e9}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:6px 0 16px}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.fig span{display:block;color:var(--mut);font-size:14px}
+.fig b{font-family:"Roboto Condensed",sans-serif;font-size:40px;line-height:1}
+.fig.idle b{color:var(--red)}
+.fig .names{font-size:14px;margin-top:6px;color:var(--ink)}
+.lifts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;padding-bottom:28px}
+.lift{background:var(--card);border:1px solid var(--line);border-top:8px solid var(--c);border-radius:12px;padding:14px;display:grid;gap:12px;align-content:start}
+.lift.off{opacity:.85}
+.lift header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.lift h3{font-size:24px;flex:1 1 auto}
+.ed{flex:none;min-width:44px;min-height:40px;border:1.5px solid var(--line);background:transparent;border-radius:8px;font-size:14px;padding:0 10px}
+.lift .drv{color:var(--mut);font-size:14px;flex-basis:100%}
+.st{font-size:13px;font-weight:700;padding:3px 8px;border-radius:20px;background:var(--line)}
+.st.on{background:var(--c);color:#fff}
+.crew{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.crew label{font-size:13px;color:var(--mut);display:grid;gap:3px}
+select,input[type=text],input[type=date]{width:100%;min-height:44px;font-size:16px;border:2px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.works{display:flex;flex-wrap:wrap;gap:6px}
+.works button{border:1.5px solid var(--line);background:transparent;border-radius:20px;padding:6px 11px;font-size:14px;min-height:36px}
+.works button[aria-pressed=true]{background:#1e9e4a;border-color:#1e9e4a;color:#fff;font-weight:500}
+.works button[aria-pressed=true]::before{content:"✓ "}
+.wlab{font-size:13px;color:var(--mut);margin-bottom:-6px}
+.warn{background:var(--redbg);color:var(--red);border-radius:8px;padding:8px 10px;font-size:14px;font-weight:500}
+</style>
+<main class="wrap">
+<div id="status">Загрузка…</div>
+<section id="vday" hidden>
+<div class="days" id="days"></div>
+<div class="sum" id="sum"></div>
+<div class="lifts" id="lifts"></div>
+</section>
+
+<style>
+.tw{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:18px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:center;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+thead th{font-family:"Roboto Condensed",sans-serif;font-size:15px}
+td.idle{color:var(--mut)}
+td.bad{background:var(--redbg);color:var(--red);font-weight:700}
+.tag{display:inline-block;padding:2px 8px;border-radius:12px;color:#fff;font-weight:500}
+tfoot td{font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}
+.bar h2{font-size:26px;flex:1 1 auto}
+.btn{border:2px solid var(--asph);background:var(--asph);color:#fff;border-radius:8px;padding:9px 14px;min-height:44px;font-weight:500}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+#copied{color:var(--ok);font-size:14px}
+</style>
+<style>
+.gr td{padding:4px}
+.gr button{width:100%;min-width:86px;min-height:40px;border-radius:8px;border:1.5px solid var(--line);background:transparent;font-size:13px;font-weight:500}
+.gr button.s0{color:var(--ok);border-color:light-dark(#bfe8cc,#2d5a3c)}
+.gr button.s1{background:#78909c;border-color:#78909c;color:#fff}
+.gr button.s2{background:#c62828;border-color:#c62828;color:#fff}
+.gr button.s3{background:#1e6fd9;border-color:#1e6fd9;color:#fff}
+#pop{position:fixed;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:8px;display:grid;gap:6px;min-width:190px}
+[hidden]{display:none!important}
+#popbg{position:fixed;inset:0;z-index:19;background:rgba(0,0,0,.08);cursor:pointer}
+#pop p{margin:2px 4px 4px;font-size:13px;color:var(--mut)}
+#pop button{min-height:44px;border-radius:8px;border:1.5px solid var(--line);background:transparent;font-size:15px;font-weight:500;text-align:left;padding:0 12px}
+#pop button.cur{outline:3px solid var(--sig);outline-offset:1px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;color:var(--mut);margin:-6px 0 12px}
+</style>
+<section id="vgr" hidden>
+<div class="bar"><h2>График выходов</h2></div>
+<p class="legend">Нажми на клетку и выбери статус в окне. Кто не на смене, не появляется в списке выбора на этот день и не считается простоем. Вышка на выходном, в ремонте или без водителя тоже не считается простаивающей, и людей на неё в этот день не поставить.</p>
+<h3 style="margin:0 0 8px">Монтажники</h3>
+<div class="tw"><table id="tg" class="gr"></table></div>
+<h3 style="margin:0 0 8px">Автовышки</h3>
+<div class="tw"><table id="tgl" class="gr"></table></div>
+<div id="popbg" hidden></div>
+<div id="pop" class="gr" hidden role="dialog" aria-label="Статус на день"></div>
+</section>
+<section id="vsum" hidden>
+<div class="bar"><h2>Сводка по дням</h2><button class="btn" id="copy">Копировать для Excel</button><span id="copied" role="status"></span></div>
+<h3 style="margin:0 0 8px">Монтажники</h3>
+<div class="tw"><table id="tp"></table></div>
+<h3 style="margin:0 0 8px">Автовышки</h3>
+<div class="tw"><table id="tl"></table></div>
+</section>
+
+<style>
+.ref{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;padding:16px 0 28px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:8px;align-content:start}
+.box h2{font-size:22px;margin-bottom:4px}
+.row{display:flex;gap:6px;align-items:center}
+.row input{flex:1}
+.x{flex:none;width:44px;height:44px;border:2px solid var(--line);background:transparent;border-radius:8px;font-size:20px;line-height:1}
+.add{display:flex;gap:6px}
+.add input{flex:1}
+.hint{font-size:13px;color:var(--mut)}
+</style>
+<section id="vref" hidden>
+<div class="ref">
+<div class="box"><h2>Монтажники</h2><div id="rp"></div><form class="add" id="ap"><input type="text" id="np" placeholder="Имя нового монтажника"><button class="btn">Добавить</button></form></div>
+<div class="box"><h2>Автовышки и водители</h2><div id="rl"></div><form class="add" id="al"><input type="text" id="nl" placeholder="Название новой вышки"><button class="btn">Добавить</button></form></div>
+<div class="box"><h2>Рабочие дни</h2><div id="rd"></div><form class="add" id="ad"><input type="date" id="nd"><button class="btn">Добавить</button></form><p class="hint">Выходные не добавляй — в расстановке будут только эти дни.</p></div>
+<div class="box"><h2>Виды работ</h2><div id="rw"></div><form class="add" id="aw"><input type="text" id="nw" placeholder="Новый вид работ"><button class="btn">Добавить</button></form></div>
+</div>
+</section>
+</main>
+<style>
+#edbg{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.4)}
+#ed{position:fixed;z-index:31;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,420px);background:var(--card);border-radius:14px;padding:18px;display:grid;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+#ed h2{font-size:24px}
+#ed label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+#ed .bt{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+</style>
+<div id="edbg" hidden></div>
+<form id="ed" hidden role="dialog" aria-modal="true" aria-labelledby="edh">
+<h2 id="edh">Настройка вышки</h2>
+<label>Название (марка, гос. номер)<input type="text" id="edn"></label>
+<label>Водитель<input type="text" id="edd" placeholder="Имя водителя"></label>
+<div class="bt"><button type="button" class="btn ghost" id="edx">Отмена</button><button class="btn">Сохранить</button></div>
+</form>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLS=['#1e6fd9','#1b8a4b','#e06a00','#8a3ffc','#00838f','#c2185b','#6d4c41','#546e7a'];
+const WD=['вс','пн','вт','ср','чт','пт','сб'];
+const MAX=2;
+const ST=['смена','выходной','больничный','отпуск'];
+const off=(d,p)=>((graph[d]||{})[p])||'';
+const LST=['работает','выходной','ремонт','нет водителя'];
+const loff=(d,l)=>((lgraph[d]||{})[l])||'';
+const saveG=d=>put('graph:'+d,{date:d,off:graph[d]||{},loff:lgraph[d]||{}});
+let db=true,cfg=null,slots={},graph={},lgraph={},cur=null,view='day',gotCfg=false,gotSlots=false,pending=false;
+
+const pd=d=>{const[y,m,x]=d.split('-').map(Number);return new Date(y,m-1,x)};
+const fd=d=>{const t=pd(d);return WD[t.getDay()]+' '+String(t.getDate()).padStart(2,'0')+'.'+String(t.getMonth()+1).padStart(2,'0')};
+const key=(d,l)=>d+'_'+l;
+const slot=(d,l)=>slots[key(d,l)]||{date:d,lift:l,people:[],works:[],note:''};
+const pname=id=>(cfg.people.find(p=>p.id===id)||{}).name;
+const lcol=id=>COLS[Math.max(0,cfg.lifts.findIndex(l=>l.id===id))%COLS.length];
+const uid=()=>Math.random().toString(36).slice(2,9);
+const today=()=>{const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
+
+function onDay(d){ // personId -> [liftIds]
+  const m={};
+  for(const l of cfg.lifts)for(const p of slot(d,l.id).people||[])if(pname(p))(m[p]=m[p]||[]).push(l.id);
+  return m;
+}
+function stats(d){
+  const m=onDay(d);
+  const act=cfg.lifts.filter(l=>!loff(d,l.id));
+  const used=act.filter(l=>(slot(d,l.id).people||[]).some(pname)).length;
+  const down=cfg.lifts.filter(l=>loff(d,l.id));
+  const idle=cfg.people.filter(p=>!m[p.id]&&!off(d,p.id));
+  const away=cfg.people.filter(p=>off(d,p.id));
+  return{used,free:act.length-used,act:act.length,down,work:Object.keys(m).length,idle,away};
+}
+
+function saveSlot(s){
+  slots[key(s.date,s.lift)]=s;
+  put('slot:'+key(s.date,s.lift),{date:s.date,lift:s.lift,people:s.people,works:s.works,note:s.note});
+}
+function saveCfg(){put('cfg',JSON.parse(JSON.stringify(cfg)))}
+function status(t){const s=$('#status');s.textContent=t;s.hidden=!t}
+
+function render(){
+  const a=document.activeElement;
+  if(a&&a.matches('input[type=text],input[type=date]')&&a.closest('main')){pending=true;return}
+  pending=false;
+  if(!cfg)return;
+  if(!cfg.dates.includes(cur))cur=cfg.dates.includes(today())?today():cfg.dates[0];
+  for(const v of['day','gr','sum','ref'])$('#v'+v).hidden=view!==v;
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
+  if(view==='day')rDay();else if(view==='gr')rGr();else if(view==='sum')rSum();else rRef();
+}
+
+function rDay(){
+  $('#days').innerHTML=cfg.dates.map(d=>{const s=stats(d);return`<button data-d="${esc(d)}" aria-pressed="${d===cur}"><b>${esc(fd(d))}</b><small>вышек ${s.used}/${s.act} · простой ${s.idle.length}</small></button>`}).join('');
+  if(!cur){$('#sum').innerHTML='';$('#lifts').innerHTML='<p>Добавь рабочие дни в «Справочнике».</p>';return}
+  const s=stats(cur),m=onDay(cur);
+  $('#sum').innerHTML=`<div class="fig"><span>Вышек в работе</span><b>${s.used}</b> из ${s.act} на ходу</div>
+<div class="fig${s.free?' idle':''}"><span>Вышек без людей</span><b>${s.free}</b></div>
+<div class="fig"><span>Вышки не работают</span><b>${s.down.length}</b><div class="names">${esc(s.down.map(l=>l.name+' — '+loff(cur,l.id)).join(', ')||'все на ходу')}</div></div>
+<div class="fig"><span>Монтажников на вышках</span><b>${s.work}</b> из ${cfg.people.length-s.away.length} на смене</div>
+<div class="fig${s.idle.length?' idle':''}"><span>Простаивают</span><b>${s.idle.length}</b><div class="names">${esc(s.idle.map(p=>p.name).join(', ')||'все заняты')}</div></div>
+<div class="fig"><span>Не на смене</span><b>${s.away.length}</b><div class="names">${esc(s.away.map(p=>p.name+' — '+off(cur,p.id)).join(', ')||'все на смене')}</div></div>`;
+  $('#lifts').innerHTML=cfg.lifts.map((l,i)=>{
+    const sl=slot(cur,l.id),ppl=(sl.people||[]).filter(pname),on=ppl.length>0,ld=loff(cur,l.id);
+    const sel=k=>{
+      const mine=ppl[k]||'';
+      const opts=cfg.people.filter(p=>p.id===mine||(!m[p.id]&&!ppl.includes(p.id)&&!off(cur,p.id)));
+      return`<label>Монтажник ${k+1}<select data-l="${esc(l.id)}" data-k="${k}"><option value="">— никого —</option>${opts.map(p=>`<option value="${esc(p.id)}"${p.id===mine?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label>`;
+    };
+    const dbl=ppl.filter(p=>(m[p]||[]).length>1).map(pname);
+    const aw=ppl.filter(p=>off(cur,p)).map(p=>pname(p)+' — по графику '+off(cur,p));
+    return`<article class="lift${on?'':' off'}" style="--c:${COLS[i%COLS.length]}">
+<header><h3>${esc(l.name)}</h3><span class="st${on?' on':''}">${ld?esc(ld):on?'в работе':'простой'}</span><button class="ed" data-ed="${esc(l.id)}" aria-label="Настроить ${esc(l.name)}">✎ Настроить</button><span class="drv">Водитель: ${esc(l.driver||'не указан')}</span></header>
+${ld&&!on?`<div class="warn" style="background:var(--line);color:var(--ink)">По графику: ${esc(ld)}. Людей на неё не ставим.</div>`:`<div class="crew">${sel(0)}${sel(1)}</div>`}${ld&&on?`<div class="warn">По графику вышка: ${esc(ld)}, а на ней стоят люди</div>`:''}
+${dbl.length?`<div class="warn">${esc(dbl.join(', '))} стоит ещё на другой вышке в этот день</div>`:''}${aw.length?`<div class="warn">${esc(aw.join(', '))}</div>`:''}
+<div class="wlab">Что делают</div>
+<div class="works">${cfg.works.map(w=>`<button data-l="${esc(l.id)}" data-w="${esc(w)}" aria-pressed="${(sl.works||[]).includes(w)}">${esc(w)}</button>`).join('')}</div>
+<input type="text" data-l="${esc(l.id)}" data-n="1" placeholder="Примечание (адрес, ТП, опоры…)" value="${esc(sl.note||'')}">
+</article>`}).join('');
+}
+
+function rSum(){
+  const ds=cfg.dates;
+  const head=`<thead><tr><th>Монтажник</th>${ds.map(d=>`<th>${esc(fd(d))}</th>`).join('')}</tr></thead>`;
+  const maps=Object.fromEntries(ds.map(d=>[d,onDay(d)]));
+  const rows=cfg.people.map(p=>`<tr><td>${esc(p.name)}</td>${ds.map(d=>{const ls=maps[d][p.id]||[];if(!ls.length)return off(d,p.id)?`<td class="idle">${esc(off(d,p.id))}</td>`:'<td class="bad">простой</td>';if(ls.length>1)return`<td class="bad">${esc(ls.map(x=>(cfg.lifts.find(l=>l.id===x)||{}).name).join(' + '))}</td>`;const l=cfg.lifts.find(x=>x.id===ls[0]);return`<td><span class="tag" style="background:${lcol(ls[0])}">${esc(l.name)}</span></td>`}).join('')}</tr>`).join('');
+  const foot=`<tfoot><tr><td>Работают</td>${ds.map(d=>`<td>${stats(d).work}</td>`).join('')}</tr><tr><td>Простаивают</td>${ds.map(d=>{const n=stats(d).idle.length;return`<td class="${n?'bad':''}">${n}</td>`}).join('')}</tr></tfoot>`;
+  $('#tp').innerHTML=head+'<tbody>'+rows+'</tbody>'+foot;
+  const head2=`<thead><tr><th>Автовышка</th>${ds.map(d=>`<th>${esc(fd(d))}</th>`).join('')}</tr></thead>`;
+  const rows2=cfg.lifts.map(l=>`<tr><td>${esc(l.name)}<br><small style="color:var(--mut)">${esc(l.driver||'')}</small></td>${ds.map(d=>{const pp=(slot(d,l.id).people||[]).map(pname).filter(Boolean);return pp.length?`<td>${esc(pp.join(', '))}</td>`:loff(d,l.id)?`<td class="idle">${esc(loff(d,l.id))}</td>`:'<td class="bad">простой</td>'}).join('')}</tr>`).join('');
+  const foot2=`<tfoot><tr><td>Задействовано</td>${ds.map(d=>`<td>${stats(d).used}</td>`).join('')}</tr><tr><td>Не задействовано</td>${ds.map(d=>{const n=stats(d).free;return`<td class="${n?'bad':''}">${n}</td>`}).join('')}</tr></tfoot>`;
+  $('#tl').innerHTML=head2+'<tbody>'+rows2+'</tbody>'+foot2;
+}
+
+function rGr(){
+  const ds=cfg.dates;
+  const head=`<thead><tr><th>Монтажник</th>${ds.map(d=>`<th>${esc(fd(d))}</th>`).join('')}</tr></thead>`;
+  const rows=cfg.people.map(p=>`<tr><td>${esc(p.name)}</td>${ds.map(d=>{const i=Math.max(0,ST.indexOf(off(d,p.id)||'смена'));return`<td><button class="s${i}" data-gd="${esc(d)}" data-gp="${esc(p.id)}">${ST[i]}</button></td>`}).join('')}</tr>`).join('');
+  const foot=`<tfoot><tr><td>На смене</td>${ds.map(d=>`<td>${cfg.people.length-stats(d).away.length}</td>`).join('')}</tr></tfoot>`;
+  $('#tg').innerHTML=head+'<tbody>'+rows+'</tbody>'+foot;
+  const head2=`<thead><tr><th>Автовышка</th>${ds.map(d=>`<th>${esc(fd(d))}</th>`).join('')}</tr></thead>`;
+  const rows2=cfg.lifts.map(l=>`<tr><td>${esc(l.name)}<br><small style="color:var(--mut)">${esc(l.driver||'')}</small></td>${ds.map(d=>{const i=Math.max(0,LST.indexOf(loff(d,l.id)||'работает'));return`<td><button class="s${i}" data-gd="${esc(d)}" data-gl="${esc(l.id)}">${LST[i]}</button></td>`}).join('')}</tr>`).join('');
+  const foot2=`<tfoot><tr><td>На ходу</td>${ds.map(d=>`<td>${stats(d).act}</td>`).join('')}</tr></tfoot>`;
+  $('#tgl').innerHTML=head2+'<tbody>'+rows2+'</tbody>'+foot2;
+}
+const pop=$('#pop');let pk=null;
+const bg=$('#popbg');
+const closePop=()=>{pop.hidden=true;bg.hidden=true;pk=null};
+bg.addEventListener('pointerdown',e=>{e.preventDefault();closePop()});
+const openPop=e=>{
+  const b=e.target.closest('button[data-gd]');if(!b||!db)return;e.stopPropagation();
+  const isL=!!b.dataset.gl,L=isL?LST:ST;
+  pk={d:b.dataset.gd,id:isL?b.dataset.gl:b.dataset.gp,isL};
+  const now=(isL?loff(pk.d,pk.id):off(pk.d,pk.id))||L[0];
+  const nm=isL?(cfg.lifts.find(x=>x.id===pk.id)||{}).name:pname(pk.id);
+  pop.innerHTML=`<p>${esc(nm)}, ${esc(fd(pk.d))}</p>`+L.map((t,i)=>`<button class="s${i}${t===now?' cur':''}" data-st="${t}">${t}</button>`).join('');
+  pop.hidden=false;bg.hidden=false;
+  const r=b.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;
+  pop.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';
+  pop.style.top=(r.bottom+h+8<innerHeight?r.bottom+6:Math.max(8,r.top-h-6))+'px';
+  pop.querySelector('.cur')?.focus();
+};
+$('#tg').addEventListener('click',openPop);
+$('#tgl').addEventListener('click',openPop);
+pop.addEventListener('click',e=>{
+  e.stopPropagation();const b=e.target.closest('button[data-st]');if(!b||!pk)return;
+  const{d,id,isL}=pk,G=isL?lgraph:graph,o={...(G[d]||{})};
+  if(b.dataset.st===(isL?LST:ST)[0])delete o[id];else o[id]=b.dataset.st;
+  G[d]=o;closePop();render();saveG(d);
+});
+document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.target))closePop()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden)closePop()});
+addEventListener('scroll',()=>{if(!pop.hidden)closePop()},true);
+function rRef(){
+  $('#rp').innerHTML=cfg.people.map(p=>`<div class="row"><input type="text" data-rp="${esc(p.id)}" value="${esc(p.name)}" aria-label="Имя"><button class="x" data-xp="${esc(p.id)}" aria-label="Удалить ${esc(p.name)}">×</button></div>`).join('');
+  $('#rl').innerHTML=cfg.lifts.map(l=>`<div class="row"><input type="text" data-rln="${esc(l.id)}" value="${esc(l.name)}" aria-label="Вышка"><input type="text" data-rld="${esc(l.id)}" value="${esc(l.driver||'')}" placeholder="Водитель" aria-label="Водитель"><button class="x" data-xl="${esc(l.id)}" aria-label="Удалить ${esc(l.name)}">×</button></div>`).join('');
+  $('#rd').innerHTML=cfg.dates.map(d=>`<div class="row"><span style="flex:1">${esc(fd(d))}.${esc(d.slice(0,4))}</span><button class="x" data-xd="${esc(d)}" aria-label="Убрать день">×</button></div>`).join('');
+  $('#rw').innerHTML=cfg.works.map((w,i)=>`<div class="row"><input type="text" data-rw="${i}" value="${esc(w)}" aria-label="Вид работ"><button class="x" data-xw="${i}" aria-label="Удалить">×</button></div>`).join('');
+}
+
+/* events */
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;render()});
+$('#days').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur=b.dataset.d;render()});
+$('#lifts').addEventListener('change',e=>{
+  const t=e.target;
+  if(t.matches('select')){
+    const sl={...slot(cur,t.dataset.l)};const p=(sl.people||[]).filter(pname).slice(0,MAX);
+    p[+t.dataset.k]=t.value;
+    const busyNow=onDay(cur);
+    if(t.value&&busyNow[t.value]&&!busyNow[t.value].includes(t.dataset.l)){status(pname(t.value)+' уже стоит на другой вышке в этот день');render();return}
+    sl.people=[...new Set(p.filter(Boolean))].slice(0,MAX);
+    t.blur();saveSlot(sl);render();
+  }else if(t.dataset.n){const sl={...slot(cur,t.dataset.l)};sl.note=t.value.trim();saveSlot(sl)}
+});
+$('#lifts').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-w]');if(!b)return;
+  const sl={...slot(cur,b.dataset.l)};const w=new Set(sl.works||[]);
+  w.has(b.dataset.w)?w.delete(b.dataset.w):w.add(b.dataset.w);
+  sl.works=cfg.works.filter(x=>w.has(x));saveSlot(sl);render();
+});
+let edId=null;
+const edClose=()=>{$('#ed').hidden=true;$('#edbg').hidden=true;edId=null};
+$('#lifts').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-ed]');if(!b)return;
+  const l=cfg.lifts.find(x=>x.id===b.dataset.ed);if(!l)return;
+  edId=l.id;$('#edn').value=l.name;$('#edd').value=l.driver||'';
+  $('#ed').hidden=false;$('#edbg').hidden=false;$('#edn').focus();
+});
+$('#ed').addEventListener('submit',e=>{
+  e.preventDefault();const l=cfg.lifts.find(x=>x.id===edId);
+  if(l){const n=$('#edn').value.trim();if(n)l.name=n;l.driver=$('#edd').value.trim();saveCfg()}
+  edClose();render();
+});
+$('#edx').addEventListener('click',edClose);
+$('#edbg').addEventListener('pointerdown',e=>{e.preventDefault();edClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&edId)edClose()});
+document.addEventListener('focusout',()=>setTimeout(()=>{if(pending)render()},0));
+$('#vref').addEventListener('change',e=>{
+  const t=e.target,v=t.value.trim();let p;
+  if(t.dataset.rp&&v&&(p=cfg.people.find(x=>x.id===t.dataset.rp)))p.name=v;
+  else if(t.dataset.rln&&v&&(p=cfg.lifts.find(x=>x.id===t.dataset.rln)))p.name=v;
+  else if(t.dataset.rld&&(p=cfg.lifts.find(x=>x.id===t.dataset.rld)))p.driver=v;
+  else if(t.dataset.rw!==undefined&&v)cfg.works[+t.dataset.rw]=v;
+  else return;
+  saveCfg();
+});
+$('#vref').addEventListener('click',e=>{
+  const b=e.target.closest('button.x');if(!b)return;const d=b.dataset;
+  if(d.xp)cfg.people=cfg.people.filter(x=>x.id!==d.xp);
+  else if(d.xl)cfg.lifts=cfg.lifts.filter(x=>x.id!==d.xl);
+  else if(d.xd)cfg.dates=cfg.dates.filter(x=>x!==d.xd);
+  else if(d.xw)cfg.works.splice(+d.xw,1);
+  saveCfg();render();
+});
+const addf=(f,i,fn)=>$(f).addEventListener('submit',e=>{e.preventDefault();const v=$(i).value.trim();if(!v||!cfg)return;fn(v);$(i).value='';saveCfg();$(i).blur();render()});
+addf('#ap','#np',v=>cfg.people.push({id:uid(),name:v}));
+addf('#al','#nl',v=>cfg.lifts.push({id:uid(),name:v,driver:''}));
+addf('#ad','#nd',v=>{if(!cfg.dates.includes(v)){cfg.dates.push(v);cfg.dates.sort()}});
+addf('#aw','#nw',v=>{if(!cfg.works.includes(v))cfg.works.push(v)});
+
+$('#copy').addEventListener('click',()=>{
+  const L=[['Дата','Автовышка','Водитель','Монтажник 1','Монтажник 2','Что делают','Примечание'].join('\t')];
+  for(const d of cfg.dates)for(const l of cfg.lifts){const s=slot(d,l.id),pp=(s.people||[]).map(pname).filter(Boolean);L.push([fd(d),l.name,l.driver||'',pp[0]||'',pp[1]||'',(s.works||[]).join(', '),(s.note||'').replace(/\s+/g,' ')].join('\t'))}
+  navigator.clipboard.writeText(L.join('\n')).then(()=>$('#copied').textContent='Скопировано — вставь в Excel',()=>$('#copied').textContent='Не удалось скопировать');
+});
+
+/* data: Supabase, таблица rasst (Иль, 20.12.2026) */
+const U='https://rznsydqapcffgnvynfdg.supabase.co',K='sb_publishable_l1gpH_GOZEqT3oAjYp2_pQ_BTZniJwc';
+let inflight=0,lastErr='';
+const who=()=>{for(const k of['sortavala_opory_v1_auth','sortavala_opory_crew_v1_auth']){try{const v=JSON.parse(localStorage.getItem(k)||'null');if(v&&v.name)return v.name}catch(e){}}return''};
+async function put(id,data){
+  inflight++;
+  try{
+    const r=await fetch(U+'/rest/v1/rasst?on_conflict=id',{method:'POST',headers:{apikey:K,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id,data,updated_by:who()||null})});
+    if(!r.ok){status(r.status===401||r.status===403?'Нет прав на изменение расстановки — изменения не сохранены.':'Не сохранилось (ошибка '+r.status+'). Проверь интернет.');lastErr='w'}
+    else if(lastErr==='w'){lastErr='';status('')}
+  }catch(e){status('Не сохранилось: нет связи. Проверь интернет.');lastErr='w'}
+  finally{inflight--}
+}
+function apply(rows){
+  const n={},g={},lg={};let c=null;
+  for(const x of rows){const v=x.data||{};
+    if(x.id==='cfg')c=v;
+    else if(x.id.startsWith('slot:'))n[key(v.date,v.lift)]={...v,people:[...(v.people||[])],works:[...(v.works||[])]};
+    else if(x.id.startsWith('graph:')&&v.date){g[v.date]={...(v.off||{})};lg[v.date]={...(v.loff||{})}}}
+  if(!c){status('Справочник пуст.');return}
+  cfg={people:(c.people||[]).map(x=>({...x})),lifts:(c.lifts||[]).map(x=>({...x})),dates:[...(c.dates||[])],works:[...(c.works||[])]};
+  slots=n;graph=g;lgraph=lg;gotCfg=gotSlots=true;
+  const sb=$('#status');if(sb.dataset.load)status('');sb.dataset.load='';
+  if(!edId&&(typeof pk==='undefined'||!pk))render();
+}
+async function load(first){
+  if(inflight&&!first)return;
+  try{
+    const r=await fetch(U+'/rest/v1/rasst?select=id,data',{headers:{apikey:K}});
+    if(r.status===401||r.status===403){if(first)status('Войди под своим логином карты, чтобы видеть расстановку.');return}
+    if(!r.ok)throw new Error('ошибка '+r.status);
+    const j=await r.json();if(inflight&&!first)return;apply(j);
+  }catch(e){if(first||!cfg)status('Не удалось загрузить данные ('+e.message+'). Проверь интернет и обнови страницу.')}
+}
+$('#status').dataset.load='1';
+load(true);
+setInterval(()=>{if(!document.hidden)load()},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+}
+</script>
+</body>
+</html>

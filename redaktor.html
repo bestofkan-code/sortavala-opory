@@ -69,7 +69,7 @@ const map=L.map('m',{maxZoom:20,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:12
   ui();addEventListener('resize',ui);setTimeout(()=>map.invalidateSize({pan:false}),60);return b}});
  map.addControl(new C())}
 
-/*RASST*/{const R=L.Control.extend({options:{position:'bottomleft'},onAdd(){const a=L.DomUtil.create('a','leaflet-control mfb');a.href='https://claude.ai/artifact/2xEH9RJu7899KFUynkaA5M';a.target='_blank';a.rel='noopener';a.textContent='👷 Расстановка вышек';a.title='Кто на какой автовышке по дням, график выходов (открывается в Claude)';a.style.textDecoration='none';L.DomEvent.disableClickPropagation(a);return a}});map.addControl(new R())}
+/*RASST*/{const R=L.Control.extend({options:{position:'bottomleft'},onAdd(){const a=L.DomUtil.create('a','leaflet-control mfb');a.href='rasstanovka.html';a.textContent='👷 Расстановка вышек';a.title='Кто на какой автовышке по дням, график выходов (отдельная страница сайта)';a.style.textDecoration='none';L.DomEvent.disableClickPropagation(a);return a}});map.addControl(new R())}
 map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank">Leaflet</a>');const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
 const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'});
 /* Yandex tiles are in EPSG:3395; re-cut them onto the map's EPSG:3857 grid */
