@@ -12,7 +12,7 @@ if 'swrMenu: компактное' in s:
 i = s.index('function swrMenu(p){'); j = s.index('function swrStats(){')
 
 NEW = r"""/* swrMenu: компактное меню сверки (Иль, 20.12.2026) */
-const SWRS={op:'Опора',gz:'Перемычка',cz:'Цоколь',pz:'Повт. заземл.',tb:'Табличка',kp:'Колпачки СИП',ss:'СИП–СИП',pv:'Подвеска',pr:'Проколы свет.'};
+const SWRS={op:'Опора',gz:'Земля PEN',cz:'Цоколь',pz:'Повт. заземл.',tb:'Табличка',kp:'Колпачки СИП',ss:'СИП–СИП',pv:'Подвеска',pr:'Проколы свет.'};
 function swrMenu(p){const d=document.createElement('div');d.className='pp fix sq sk skc';d.dataset.uid=p.uid;let PH=null;
 const R=()=>{const s=p.sk||{},dt=s.d?s.d.split('-').reverse().join('.'):'',st=swrSt(p),mt=swrMapKr(p);if(PH==null)PH=!!ppN(p.uid,900);
  const krBad=s.kr!=null&&((s.kr=='0'&&(mt!='0'||wdone(p,12)))||(s.kr!='0'&&mt!='0'&&mt!='2'&&s.kr!=mt)),krUn=s.kr!=null&&s.kr!='0'&&!wdone(p,12);

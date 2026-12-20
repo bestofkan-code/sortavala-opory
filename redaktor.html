@@ -527,7 +527,7 @@ function swrVis(p){if(mode!='sk')return true;if(!swrEl(p))return false;if(!swrWO
 function swrTxt(p){if(!swrEl(p))return '';const s=p.sk;if(!s)return '';const r=swrSt(p),dt=s.d?s.d.split('-').reverse().join('.'):'';
  return `<div style="font-size:11.5px;margin:3px 0;color:${r.bad?'#f87171':r.full?'#4ade80':'#fbbf24'}">Сверка работ ${esc(dt)}${s.e?' · '+esc(s.e):''}: ${r.bad?'недоделки — '+esc(r.no.concat(r.ty).join('; ')):r.full?'всё на месте':'сверена не полностью'}${r.unm.length?' <span style="color:#60a5fa">· на карте не отмечено: '+esc(r.unm.join(', '))+'</span>':''}${s.c?' · '+esc(s.c):''}</div>`}
 /* swrMenu: компактное меню сверки (Иль, 20.12.2026) */
-const SWRS={op:'Опора',gz:'Перемычка',cz:'Цоколь',pz:'Повт. заземл.',tb:'Табличка',kp:'Колпачки СИП',ss:'СИП–СИП',pv:'Подвеска',pr:'Проколы свет.'};
+const SWRS={op:'Опора',gz:'Земля PEN',cz:'Цоколь',pz:'Повт. заземл.',tb:'Табличка',kp:'Колпачки СИП',ss:'СИП–СИП',pv:'Подвеска',pr:'Проколы свет.'};
 function swrMenu(p){const d=document.createElement('div');d.className='pp fix sq sk skc';d.dataset.uid=p.uid;let PH=null;
 const R=()=>{const s=p.sk||{},dt=s.d?s.d.split('-').reverse().join('.'):'',st=swrSt(p),mt=swrMapKr(p);if(PH==null)PH=!!ppN(p.uid,900);
  const krBad=s.kr!=null&&((s.kr=='0'&&(mt!='0'||wdone(p,12)))||(s.kr!='0'&&mt!='0'&&mt!='2'&&s.kr!=mt)),krUn=s.kr!=null&&s.kr!='0'&&!wdone(p,12);
