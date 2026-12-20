@@ -67,7 +67,7 @@ const map=L.map('m',{maxZoom:20,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:12
   ui();addEventListener('resize',ui);setTimeout(()=>map.invalidateSize({pan:false}),60);return b}});
  map.addControl(new C())}
 
-map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank">Leaflet</a>');const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank">Leaflet</a>');const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
 const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'});
 /* Yandex tiles are in EPSG:3395; re-cut them onto the map's EPSG:3857 grid */
 const YX=L.GridLayer.extend({createTile(c,done){const t=document.createElement('canvas');t.width=t.height=256;const g=t.getContext('2d'),N=256*Math.pow(2,c.z),E=0.0818191908426,
@@ -78,6 +78,7 @@ const yam=new YX({u:'https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={
 yas=new YX({u:'https://core-sat.maps.yandex.net/tiles?l=sat&x={x}&y={y}&z={z}&scale=1&lang=ru_RU',maxZoom:20,maxNativeZoom:19,attribution:'© Яндекс'});
 
 L.control.layers({'Карта OSM':osm,'Яндекс карта':yam,'Яндекс спутник':yas,'Спутник Esri':sat}).addTo(map);
+/*YADEF*/{const BL={osm,yam,yas,sat},BK='sortavala_base';let b=null;try{b=BL[localStorage.getItem(BK)]}catch(e){}(b||yam).addTo(map);map.on('baselayerchange',e=>{for(const k in BL)if(BL[k]===e.layer){try{localStorage.setItem(BK,k)}catch(x){}}})}
 const lg=L.layerGroup().addTo(map),ll=L.layerGroup().addTo(map),mk=new Map();
 const KRN={0:'нет',1:'однорожковый',2:'двухрожковый'};
 const KRO=[['0','нет'],['1','1-рожк.'],['2-90','2-р 90°'],['2-180','2-р 180°']];function krv(p){const k=+p.kr||0,a=+p.ka||0;const v=k+(a&&k?'-'+a:'');return KRO.some(o=>o[0]==v)?v:String(k)}function krn(p){return KRN[+p.kr||0]+(+p.ka&&+p.kr==2?' '+p.ka+'°':'')}

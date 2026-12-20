@@ -94,9 +94,17 @@ const CF={u:'https://rznsydqapcffgnvynfdg.supabase.co',k:'sb_publishable_l1gpH_G
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let P=[],PTS=[],PH={},ME=null;
 const map=L.map('m',{zoomControl:true,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:120}).setView([61.705,30.69],14);
-const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
 const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'});
-L.control.layers({'Карта':osm,'Спутник':sat}).addTo(map);map.attributionControl.setPrefix(false);
+/* Yandex tiles are in EPSG:3395; re-cut them onto the map's EPSG:3857 grid */
+const YX=L.GridLayer.extend({createTile(c,done){const t=document.createElement('canvas');t.width=t.height=256;const g=t.getContext('2d'),N=256*Math.pow(2,c.z),E=0.0818191908426,
+lat=py=>Math.atan(Math.sinh(Math.PI*(1-2*py/N))),y95=f=>{const s=Math.sin(f);return(0.5-Math.log(Math.tan(Math.PI/4+f/2)*Math.pow((1-E*s)/(1+E*s),E/2))/(2*Math.PI))*N},
+Y=y95(lat(c.y*256)),ty=Math.floor(Y/256),off=Y-ty*256,u=this.options.u;let n=0,err=0;const fin=()=>{if(++n==2)done(err==2?new Error('нет плитки'):null,t)};
+[0,1].forEach(i=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>{g.drawImage(im,0,i*256-off);fin()};im.onerror=()=>{err++;fin()};im.src=u.replace('{x}',c.x).replace('{y}',ty+i).replace('{z}',c.z)});return t}});
+const yam=new YX({u:'https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=ru_RU',maxZoom:20,maxNativeZoom:19,attribution:'© Яндекс'}),
+yas=new YX({u:'https://core-sat.maps.yandex.net/tiles?l=sat&x={x}&y={y}&z={z}&scale=1&lang=ru_RU',maxZoom:20,maxNativeZoom:19,attribution:'© Яндекс'});
+L.control.layers({'Карта OSM':osm,'Яндекс карта':yam,'Яндекс спутник':yas,'Спутник Esri':sat}).addTo(map);
+/*YADEF*/{const BL={osm,yam,yas,sat},BK='sortavala_base';let b=null;try{b=BL[localStorage.getItem(BK)]}catch(e){}(b||yam).addTo(map);map.on('baselayerchange',e=>{for(const k in BL)if(BL[k]===e.layer){try{localStorage.setItem(BK,k)}catch(x){}}})}map.attributionControl.setPrefix(false);
 const lay=L.layerGroup().addTo(map);
 const wd=(p,k)=>((p.w||{})[k]||'');
 const tpn=t=>/^\d+$/.test(String(t))?'ТП №'+t:String(t||'');

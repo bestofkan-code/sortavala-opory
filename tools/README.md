@@ -132,3 +132,4 @@ create policy wz_write on public.work_zones for all to authenticated using (not 
 - patch_sverka_sip.py — сверка работ: пункты 8–10 (соединение СИП–СИП, промежуточная подвеска, проколы светильников), 20.12.2026
 - patch_sverka_compact.py — компактное меню сверки (плитки 2 колонки) + копирование координат, 20.12.2026
 - patch_ws_noflash.py — без мелькания старой панели при загрузке, xlsx с defer, 20.12.2026
+- patch_yandex_default.py — подложка по умолчанию Яндекс карта на всех картах, выбор запоминается, 20.12.2026
