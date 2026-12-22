@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex"><meta name="googlebot" content="noindex,nofollow"><meta name="yandex" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Вывоз веток у опор освещения — Сортавала</title>
+<link rel="stylesheet" href="lib/leaflet/leaflet.css">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1f2937}
+#app{display:flex;height:100%}#m{flex:1;min-height:0}
+#s{width:360px;max-width:100%;overflow:auto;background:#fff;border-left:1px solid #e5e7eb;padding:14px 14px 30px}
+h1{font-size:18px;margin:0 0 6px}.mu{color:#6b7280;font-size:13px}
+.lg{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0;font-size:13px}.lg i{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:5px}
+.btn{display:inline-block;padding:8px 12px;border-radius:8px;border:1px solid #d1d5db;background:#f9fafb;color:#111827;font-size:14px;text-decoration:none;cursor:pointer}
+.btn.b{background:#2563eb;border-color:#2563eb;color:#fff}
+.it{border:1px solid #e5e7eb;border-radius:10px;padding:9px 10px;margin:8px 0;cursor:pointer}
+.it.dn{opacity:.5}.it b{font-size:15px}.it .r{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.it .r a,.it .r label{font-size:13px;padding:5px 8px}
+.it .c{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#4b5563}
+.pin{width:26px;height:26px;border-radius:50%;background:#f97316;border:3px solid #fff;box-shadow:0 0 0 2px #c2410c,0 2px 6px rgba(0,0,0,.4)}
+.pin.dn{background:#9ca3af;box-shadow:0 0 0 2px #6b7280}
+.tl{background:#fff;border:1px solid #c2410c;color:#7c2d12;font-weight:700;padding:1px 4px;border-radius:4px;box-shadow:none;font-size:12px}
+.tl:before{display:none}
+.far .tl{display:none}
+@media(max-width:760px){#app{flex-direction:column}#m{flex:0 0 55%}#s{width:100%;border-left:0;border-top:1px solid #e5e7eb;flex:1}}
+</style>
+</head>
+<body>
+<div id="app"><div id="m"></div>
+<div id="s">
+<h1>Вывоз веток у опор наружного освещения</h1>
+<div class="mu">г. Сортавала. Места, где у опор лежат ветки после подрезки деревьев (по обходу 21–22 декабря 2026 г.). Нажмите на место в списке или на карте — откроется маршрут.</div>
+<div class="lg"><span><i style="background:#f97316;box-shadow:0 0 0 2px #c2410c"></i>ветки к вывозу</span><span><i style="background:#9ca3af"></i>отмечено «вывезено» (на этом телефоне)</span></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn b" id="me">Где я</button><button class="btn" id="all">Показать все</button><button class="btn" id="srt">Порядок объезда от меня</button></div>
+<div class="mu" id="st" style="margin-top:8px"></div>
+<div id="li"></div>
+<div class="mu" style="margin-top:14px">Отметка «вывезено» сохраняется только на вашем телефоне — она помогает не заезжать повторно. Вопросы по местам — к подрядчику по наружному освещению.</div>
+</div></div>
+<script src="lib/leaflet/leaflet.min.js"></script>
+<script>
+const D=[["ТП112-6",61.70664,30.72048],["ТП112-7",61.706767,30.719856],["ТП112-8",61.706929,30.71911],["ТП119-3",61.707474,30.704903],["ТП119-17",61.708836,30.700908],["ТП119-20",61.708712,30.702305],["ТП21-28",61.706258,30.706235],["ТП21-29",61.706069,30.706229],["ТП21-44",61.710745,30.706673],["ТП29-6",61.710837,30.696213],["ТП29-7",61.71099,30.695663],["ТП57-4",61.703486,30.707808],["ТП57-5",61.703486,30.707315],["ТП57-6",61.703453,30.70684],["ТП57-39",61.705754,30.706211],["ТП57-40",61.703944,30.708599],["ТП57-47",61.702878,30.71049],["ТП57-50",61.703429,30.711796],["ТП60-9",61.708705,30.693671],["ТП76-19",61.713431,30.706967],["ТП76-20",61.71317,30.706304],["ТП90-5",61.709085,30.69587],["ТП90-22",61.708555,30.695626],["ТП98-5",61.711305,30.702983],["ТП98-6",61.711205,30.703323],["ТП98-7",61.711104,30.703686],["ТП98-8",61.711009,30.704014],["ТП98-9",61.710925,30.704358],["ТП98-23",61.709393,30.703464],["ТП98-25",61.709753,30.704345],["ТП98-26",61.709927,30.704595],["ТП98-27",61.709737,30.704902],["ТП98-40",61.711951,30.700661],["ТП98-41",61.71211,30.700096],["ШД-15",61.720214,30.703063],["ШД-17",61.720742,30.70302],["ШД-24",61.719578,30.695253],["ШД-25",61.719604,30.69461],["ШД-26",61.719614,30.693948],["ШД-27",61.719628,30.69359],["ШД-35",61.71723,30.705251],["ШД-36",61.71717,30.70599],["ШД-37",61.717132,30.706752]],$=i=>document.getElementById(i),KEY='sortavala_vetki_mup_done';
+let DONE={};try{DONE=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(DONE))}catch(e){}};
+const map=L.map('m',{zoomSnap:.25}).setView([61.711,30.703],15);
+const YX=L.GridLayer.extend({createTile(c,done){const t=document.createElement('canvas');t.width=t.height=256;const g=t.getContext('2d'),N=256*Math.pow(2,c.z),E=0.0818191908426,
+lat=py=>Math.atan(Math.sinh(Math.PI*(1-2*py/N))),y95=f=>{const s=Math.sin(f);return(0.5-Math.log(Math.tan(Math.PI/4+f/2)*Math.pow((1-E*s)/(1+E*s),E/2))/(2*Math.PI))*N},
+Y=y95(lat(c.y*256)),ty=Math.floor(Y/256),off=Y-ty*256,u=this.options.u;let n=0,err=0;const fin=()=>{if(++n==2)done(err==2?new Error('нет плитки'):null,t)};
+[0,1].forEach(i=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>{g.drawImage(im,0,i*256-off);fin()};im.onerror=()=>{err++;fin()};im.src=u.replace('{x}',c.x).replace('{y}',ty+i).replace('{z}',c.z)});return t}});
+const yam=new YX({u:'https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=ru_RU',maxZoom:20,maxNativeZoom:19,attribution:'© Яндекс'}).addTo(map),
+yas=new YX({u:'https://core-sat.maps.yandex.net/tiles?l=sat&x={x}&y={y}&z={z}&scale=1&lang=ru_RU',maxZoom:20,maxNativeZoom:19,attribution:'© Яндекс'}),
+osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+L.control.layers({'Яндекс карта':yam,'Яндекс спутник':yas,'OSM':osm}).addTo(map);map.attributionControl.setPrefix(false);
+const lay=L.layerGroup().addTo(map);let ME=null,meM=null,ORD=D.slice();
+const nav=p=>`<a class="btn b" href="https://yandex.ru/maps/?rtext=~${p[1]},${p[2]}&rtt=auto" target="_blank" rel="noopener">Маршрут</a><a class="btn" href="yandexnavi://build_route_on_map?lat_to=${p[1]}&lon_to=${p[2]}">Навигатор</a>`;
+const ico=d=>L.divIcon({className:'',html:'<div class="pin'+(d?' dn':'')+'"></div>',iconSize:[26,26],iconAnchor:[13,13]});
+function render(){lay.clearLayers();const left=D.filter(p=>!DONE[p[0]]).length;
+ $('st').textContent=left?'':'Все места отмечены как вывезенные.';
+ $('li').innerHTML=ORD.map(p=>`<div class="it${DONE[p[0]]?' dn':''}" data-k="${p[0]}"><b>Опора ${p[0]}</b>${ME?' · <span class="mu">'+Math.round(dist(ME,p))+' м</span>':''}<div class="c">${p[1].toFixed(6)}, ${p[2].toFixed(6)}</div><div class="r">${nav(p)}<label class="btn"><input type="checkbox" data-d="${p[0]}"${DONE[p[0]]?' checked':''}> вывезено</label></div></div>`).join('');
+ D.forEach(p=>{const m=L.marker([p[1],p[2]],{icon:ico(DONE[p[0]])}).addTo(lay);
+  m.bindTooltip(p[0],{permanent:true,direction:'right',offset:[12,0],className:'tl'});
+  m.bindPopup(`<b>Опора ${p[0]}</b><br><span style="font-size:12px">${p[1].toFixed(6)}, ${p[2].toFixed(6)}</span><div style="display:flex;gap:6px;margin-top:6px">${nav(p)}</div>`);});}
+function dist(a,p){const k=Math.cos(a[0]*Math.PI/180);return Math.hypot((p[1]-a[0])*111320,(p[2]-a[1])*111320*k)}
+function order(){const lf=D.filter(p=>!DONE[p[0]]),out=[];let c=ME;while(lf.length){let bi=0,bd=1e18;lf.forEach((q,i)=>{const d=c?dist(c,q):0;if(d<bd){bd=d;bi=i}});const q=lf.splice(bi,1)[0];out.push(q);c=[q[1],q[2]]}ORD=out.concat(D.filter(p=>DONE[p[0]]));render()}
+$('li').addEventListener('click',e=>{const d=e.target.dataset&&e.target.dataset.d;if(d){DONE[d]?delete DONE[d]:DONE[d]=new Date().toISOString().slice(0,10);save();render();return}
+ if(e.target.closest('a,label'))return;const it=e.target.closest('.it');if(!it)return;const p=D.find(x=>x[0]==it.dataset.k);map.setView([p[1],p[2]],18);if(innerWidth<760)scrollTo(0,0)});
+const fit=()=>map.fitBounds(L.latLngBounds(D.map(p=>[p[1],p[2]])).pad(.08));
+$('all').onclick=fit;
+function locate(cb){if(!navigator.geolocation){alert('Телефон не даёт определить место');return}
+ navigator.geolocation.getCurrentPosition(g=>{ME=[g.coords.latitude,g.coords.longitude];if(meM)meM.remove();meM=L.circleMarker(ME,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map);cb&&cb()},()=>alert('Не удалось определить место — разрешите доступ к геопозиции'),{enableHighAccuracy:true,timeout:15000})}
+$('me').onclick=()=>locate(()=>{map.setView(ME,16);render()});
+$('srt').onclick=()=>locate(order);
+const zl=()=>map.getContainer().classList.toggle('far',map.getZoom()<16.5);map.on('zoomend',zl);
+render();fit();zl();
+</script>
+</body>
+</html>
