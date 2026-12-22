@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8"><script src="lib/gw.js"></script><script src="lib/authgate.js?v=2"></script><script src="lib/mirror.js"></script><meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex"><meta name="googlebot" content="noindex,nofollow"><meta name="yandex" content="noindex,nofollow">
+<meta charset="utf-8"><script src="lib/gw.js"></script><script src="lib/authgate.js?v=3"></script><script src="lib/mirror.js"></script><meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex"><meta name="googlebot" content="noindex,nofollow"><meta name="yandex" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><style>/*NOZOOM*/html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}.leaflet-popup,.leaflet-popup-content-wrapper,.leaflet-popup-content,.pp{touch-action:pan-x pan-y}</style><script>/*NOZOOM*/["gesturestart","gesturechange","gestureend"].forEach(function(t){document.addEventListener(t,function(e){e.preventDefault()},{passive:false})});document.addEventListener("dblclick",function(e){if(!e.target.closest||!e.target.closest(".leaflet-container"))e.preventDefault()},{passive:false});</script>
 <title>Вывоз веток после кронирования — Сортавала</title>
 <link rel="stylesheet" href="lib/leaflet/leaflet.css">
@@ -66,7 +66,7 @@ a{color:#9db4ff}
 <div id="s">
  <div id="ph"></div>
  <h1>Вывоз веток после кронирования</h1>
- <div class="mu">Места, где подрезаны кроны деревьев у опор наружного освещения. Ветки лежат у опоры — их нужно забрать. Нажмите на метку: адрес, маршрут и фото после подрезки. Данные обновляются автоматически.</div>
+ <div class="mu">Места, где подрезаны кроны деревьев у опор наружного освещения или где при сверке 21–22.12 у опоры найдены ветки. Ветки лежат у опоры — их нужно забрать. Нажмите на метку: адрес, маршрут и фото после подрезки. Данные обновляются автоматически.</div>
  <div class="np">
  <h3>Фильтр</h3>
  <div class="r">ТП: <select id="tp" style="flex:1;min-width:0"><option value="">все ТП</option></select></div>
@@ -108,8 +108,10 @@ L.control.layers({'Карта OSM':osm,'Яндекс карта':yam,'Яндек
 const lay=L.layerGroup().addTo(map);
 const wd=(p,k)=>((p.w||{})[k]||'');
 const tpn=t=>/^\d+$/.test(String(t))?'ТП №'+t:String(t||'');
-const kd=p=>[wd(p,9),wd(p,14)].filter(Boolean).sort().pop()||'';   // последняя дата подрезки
-const VY=17,out_=p=>!!wd(p,VY);                                     // 17 — ветки вывезены
+/* 22.12.2026 (Иль): + опоры, где сверщики написали «ветки» в комментарии сверки */
+const svv=p=>!!(p.sk&&p.sk.c&&/(^|[^а-яё])вет/i.test(p.sk.c));
+const kd=p=>[wd(p,9),wd(p,14),svv(p)?(p.sk.d||''):''].filter(Boolean).sort().pop()||'';   // последняя дата подрезки или сверки
+const VY=25,out_=p=>!!wd(p,VY);                                     // 25 — «ветки вывезены» (17 теперь занят подключением светильников)
 const pl=(n,a,b,c)=>n%10==1&&n%100!=11?a:(n%10>=2&&n%10<=4&&(n%100<10||n%100>=20)?b:c);
 const fd=d=>d?d.slice(8,10)+'.'+d.slice(5,7)+'.'+d.slice(0,4):'';
 const LD=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
@@ -117,7 +119,7 @@ const age=p=>Math.round((new Date(LD())-new Date(kd(p)))/864e5);
 const col=p=>out_(p)?'#6b7280':(age(p)>14?'#ef4444':'#f59e0b');
 const pu=x=>CF.u+'/storage/v1/object/public/pole-photos/'+x.split('/').map(encodeURIComponent).join('/');
 async function load(){try{const H={headers:{apikey:CF.k}};
- const [r,r2]=await Promise.all([fetch(CF.u+'/rest/v1/poles?select=uid,id,lat,lon,tp,n,w,x,ad&limit=5000',H),fetch(CF.u+'/rest/v1/pole_photos?select=uid,k,kind,path,created_at&k=in.(9,14)&order=created_at&limit=5000',H)]);
+ const [r,r2]=await Promise.all([fetch(CF.u+'/rest/v1/poles?select=uid,id,lat,lon,tp,n,w,x,ad,sk&limit=5000',H),fetch(CF.u+'/rest/v1/pole_photos?select=uid,k,kind,path,created_at&k=in.(9,14)&order=created_at&limit=5000',H)]);
  const j=await r.json();if(!Array.isArray(j))throw new Error(JSON.stringify(j));
  P=j.filter(p=>!p.x&&kd(p)&&p.lat);PH={};(await r2.json()||[]).forEach(x=>{(PH[x.uid]=PH[x.uid]||[]).push(x)});
  const tps=[...new Set(P.map(p=>String(p.tp||'')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru',{numeric:true})),cur=$('tp').value;
@@ -125,7 +127,7 @@ async function load(){try{const H={headers:{apikey:CF.k}};
 function pass(p,tpOnly){const d=kd(p);if(out_(p)&&!$('sd').checked)return false;if($('d1').value&&d<$('d1').value)return false;if($('d2').value&&d>$('d2').value)return false;if(!tpOnly&&$('tp').value&&String(p.tp)!=$('tp').value)return false;return true}
 function order(L2){if(L2.length<3)return L2;const lf=L2.slice(),out=[];let c=ME?lf.reduce((a,p)=>((p.lat-ME[0])**2+((p.lon-ME[1])*.47)**2<(a.lat-ME[0])**2+((a.lon-ME[1])*.47)**2?p:a),lf[0]):lf.reduce((a,p)=>p.lat<a.lat?p:a,lf[0]);while(lf.length){lf.splice(lf.indexOf(c),1);out.push(c);let b=null,bd=1e18;for(const q of lf){const d=(q.lat-c.lat)**2+((q.lon-c.lon)*.47)**2;if(d<bd){bd=d;b=q}}c=b}return out}
 const nav=p=>`<span class="nv"><a href="https://yandex.ru/maps/?rtext=~${p.lat},${p.lon}&rtt=auto" target="_blank" rel="noopener">Яндекс маршрут</a><a href="yandexnavi://build_route_on_map?lat_to=${p.lat}&lon_to=${p.lon}">Навигатор</a></span>`;
-function what(p){return 'подрезано '+fd(kd(p))+(out_(p)?' · <b style="color:#9ca3af">вывезено '+fd(wd(p,VY))+'</b>':' · лежит '+age(p)+' дн.')}
+function what(p){const k=[wd(p,9),wd(p,14)].filter(Boolean).sort().pop();return (k?'подрезано '+fd(k):'ветки по сверке '+fd(p.sk.d))+(k&&svv(p)?' · по сверке '+fd(p.sk.d)+': '+esc(p.sk.c):'')+(out_(p)?' · <b style="color:#9ca3af">вывезено '+fd(wd(p,VY))+'</b>':' · лежит '+age(p)+' дн.')}
 function photos(p){const a=(PH[p.uid]||[]);const af=a.filter(x=>x.kind=='after').slice(-2),bf=a.filter(x=>x.kind=='before').slice(-1);const s=[...bf.map(x=>[x,'до']),...af.map(x=>[x,'после'])];
  return s.length?'<div class="ph">'+s.map(([x,t])=>'<a href="'+pu(x.path)+'" target="_blank" rel="noopener"><img loading="lazy" src="'+pu(x.path)+'"><span>'+t+'</span></a>').join('')+'</div>':''}
 function render(){const tp=$('tp').value;
