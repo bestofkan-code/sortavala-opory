@@ -22,6 +22,7 @@ h1{font-size:18px;margin:0 0 6px}.mu{color:#6b7280;font-size:13px}
 .tl{background:#fff;border:1px solid #c2410c;color:#7c2d12;font-weight:700;padding:1px 4px;border-radius:4px;box-shadow:none;font-size:12px}
 .tl:before{display:none}
 .far .tl{display:none}
+.tl.tg{border-color:#15803d;color:#14532d}
 @media(max-width:760px){#app{flex-direction:column}#m{flex:0 0 55%}#s{width:100%;border-left:0;border-top:1px solid #e5e7eb;flex:1}}
 </style>
 </head>
@@ -30,7 +31,7 @@ h1{font-size:18px;margin:0 0 6px}.mu{color:#6b7280;font-size:13px}
 <div id="s">
 <h1>Сверление отверстий под СИП в теле опоры</h1>
 <div class="mu">г. Сортавала, опоры ввода КЛ, где ещё не просверлено отверстие под СИП (на 23.12.2026). Опоры идут по порядку объезда. Кнопка «Весь маршрут» откроет Яндекс Карты с дорогой через все точки.</div>
-<div class="lg"><span><i style="background:#f97316;box-shadow:0 0 0 2px #c2410c"></i>просверлить</span><span><i style="background:#9ca3af"></i>отмечено «готово» (на этом телефоне)</span></div>
+<div class="lg"><span><i style="background:#f97316;box-shadow:0 0 0 2px #c2410c"></i>просверлить</span><span><i style="background:#86efac;box-shadow:0 0 0 2px #15803d"></i>уже просверлено</span><span><i style="background:#9ca3af"></i>отмечено «готово» на этом телефоне</span></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn b" id="rt" target="_blank" rel="noopener">Весь маршрут</a><button class="btn" id="me">Где я</button><button class="btn" id="all">Показать все</button><button class="btn" id="srt">Порядок объезда от меня</button></div>
 <div class="mu" id="st" style="margin-top:8px"></div>
 <div id="li"></div>
@@ -38,6 +39,7 @@ h1{font-size:18px;margin:0 0 6px}.mu{color:#6b7280;font-size:13px}
 </div></div>
 <script src="lib/leaflet/leaflet.min.js"></script>
 <script>
+const DN=[["ТП119-1",61.707811,30.704112],["ТП13-1",61.711527,30.706688],["ТП29-1",61.710587,30.694831],["ТП60-1",61.707923,30.697549],["ТП76-1",61.715024,30.707667],["ТП89-1",61.712116,30.693167],["ТП97-1",61.712751,30.690959],["ШД-1",61.719472,30.699584]];
 const D=[["ТП90-1",61.709181,30.697596],["ТП22-1",61.710925,30.698172],["ТП98-1",61.711195,30.701383],["ТП21-1",61.707863,30.70914],["ТП57-1",61.704018,30.708408],["ТП112-1",61.705938,30.722644],["ТП10-1",61.709073,30.720477],["КТП 163-1",61.711352,30.714679]],$=i=>document.getElementById(i),KEY='sortavala_sverl_sip_done';
 let DONE={};try{DONE=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(DONE))}catch(e){}};
@@ -53,9 +55,9 @@ L.control.layers({'Яндекс карта':yam,'Яндекс спутник':ya
 const lay=L.layerGroup().addTo(map);let ME=null,meM=null,ORD=D.slice();
 const nav=p=>`<a class="btn b" href="https://yandex.ru/maps/?rtext=~${p[1]},${p[2]}&rtt=auto" target="_blank" rel="noopener">Маршрут</a><a class="btn" href="yandexnavi://build_route_on_map?lat_to=${p[1]}&lon_to=${p[2]}">Навигатор</a>`;
 const ico=(d,n)=>L.divIcon({className:'',html:'<div class="pin'+(d?' dn':'')+'" style="display:grid;place-items:center;color:#fff;font:700 12px system-ui">'+n+'</div>',iconSize:[26,26],iconAnchor:[13,13]});
-function render(){lay.clearLayers();L.polyline(D.map(q=>[q[1],q[2]]),{color:'#2563eb',weight:3,opacity:.6,dashArray:'6 6'}).addTo(lay);const left=D.filter(p=>!DONE[p[0]]).length;
+function render(){lay.clearLayers();DN.forEach(q=>L.circleMarker([q[1],q[2]],{radius:7,color:'#15803d',weight:2,fillColor:'#86efac',fillOpacity:1}).addTo(lay).bindTooltip(q[0]+' ✓',{permanent:true,direction:'right',offset:[8,0],className:'tl tg'}));L.polyline(D.map(q=>[q[1],q[2]]),{color:'#2563eb',weight:3,opacity:.6,dashArray:'6 6'}).addTo(lay);const left=D.filter(p=>!DONE[p[0]]).length;
  $('st').textContent=left?'':'Все опоры отмечены как готовые.';const rp=(ORD.filter(p=>!DONE[p[0]]));$('rt').href='https://yandex.ru/maps/?rtext='+(ME?ME[0]+','+ME[1]:'')+(rp.length?'~':'')+rp.map(p=>p[1]+','+p[2]).join('~')+'&rtt=auto';
- $('li').innerHTML=ORD.map(p=>`<div class="it${DONE[p[0]]?' dn':''}" data-k="${p[0]}"><b>${D.indexOf(p)+1}. Опора ${p[0]}</b>${ME?' · <span class="mu">'+Math.round(dist(ME,p))+' м</span>':''}<div class="c">${p[1].toFixed(6)}, ${p[2].toFixed(6)}</div><div class="r">${nav(p)}<label class="btn"><input type="checkbox" data-d="${p[0]}"${DONE[p[0]]?' checked':''}> готово</label></div></div>`).join('');
+ $('li').innerHTML=ORD.map(p=>`<div class="it${DONE[p[0]]?' dn':''}" data-k="${p[0]}"><b>${D.indexOf(p)+1}. Опора ${p[0]}</b>${ME?' · <span class="mu">'+Math.round(dist(ME,p))+' м</span>':''}<div class="c">${p[1].toFixed(6)}, ${p[2].toFixed(6)}</div><div class="r">${nav(p)}<label class="btn"><input type="checkbox" data-d="${p[0]}"${DONE[p[0]]?' checked':''}> готово</label></div></div>`).join('')+`<div class="mu" style="margin-top:12px"><b>Уже просверлено (23.12):</b> ${DN.map(q=>q[0]).join(', ')}</div>`;
  D.forEach(p=>{const m=L.marker([p[1],p[2]],{icon:ico(DONE[p[0]],D.indexOf(p)+1)}).addTo(lay);
   m.bindTooltip(p[0],{permanent:true,direction:'right',offset:[12,0],className:'tl'});
   m.bindPopup(`<b>Опора ${p[0]}</b><br><span style="font-size:12px">${p[1].toFixed(6)}, ${p[2].toFixed(6)}</span><div style="display:flex;gap:6px;margin-top:6px">${nav(p)}</div>`);});}
@@ -63,7 +65,7 @@ function dist(a,p){const k=Math.cos(a[0]*Math.PI/180);return Math.hypot((p[1]-a[
 function order(){const lf=D.filter(p=>!DONE[p[0]]),out=[];let c=ME;while(lf.length){let bi=0,bd=1e18;lf.forEach((q,i)=>{const d=c?dist(c,q):0;if(d<bd){bd=d;bi=i}});const q=lf.splice(bi,1)[0];out.push(q);c=[q[1],q[2]]}ORD=out.concat(D.filter(p=>DONE[p[0]]));render()}
 $('li').addEventListener('click',e=>{const d=e.target.dataset&&e.target.dataset.d;if(d){DONE[d]?delete DONE[d]:DONE[d]=new Date().toISOString().slice(0,10);save();render();return}
  if(e.target.closest('a,label'))return;const it=e.target.closest('.it');if(!it)return;const p=D.find(x=>x[0]==it.dataset.k);map.setView([p[1],p[2]],18);if(innerWidth<760)scrollTo(0,0)});
-const fit=()=>map.fitBounds(L.latLngBounds(D.map(p=>[p[1],p[2]])).pad(.08));
+const fit=()=>map.fitBounds(L.latLngBounds(D.concat(DN).map(p=>[p[1],p[2]])).pad(.08));
 $('all').onclick=fit;
 function locate(cb){if(!navigator.geolocation){alert('Телефон не даёт определить место');return}
  navigator.geolocation.getCurrentPosition(g=>{ME=[g.coords.latitude,g.coords.longitude];if(meM)meM.remove();meM=L.circleMarker(ME,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map);cb&&cb()},()=>alert('Не удалось определить место — разрешите доступ к геопозиции'),{enableHighAccuracy:true,timeout:15000})}
