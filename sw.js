@@ -7,7 +7,7 @@
    · библиотеки, шрифты, картинки (lib/…) берутся сразу из памяти устройства, а свежая версия скачивается в фоне;
    · страницы карты — из сети, но если сеть не ответила за 2,5 с, открывается сохранённая копия;
      ответ сети, пришедший позже, всё равно сохраняется — при следующем открытии будет свежая версия. */
-const V='v1', SWREV='2026-12-23a', CORE='core-'+V, DATA='data-'+V, TILES='tiles-'+V, TILE_MAX=2500, NET_TO=5000, PAGE_TO=2500;
+const V='v1', SWREV='2026-12-23b', CORE='core-'+V, DATA='data-'+V, TILES='tiles-'+V, TILE_MAX=2500, NET_TO=5000, PAGE_TO=2500;
 const PAGES=['./','index.html','redaktor.html','montazh.html','prosmotr.html','zamechaniya.html','zamechaniya-prosmotr.html','svetilniki.html','uchastki.html','vyvoz.html','vyvoz-vetok.html'];
 const LIBS=['lib/gw.js','lib/mirror.js','lib/leaflet/leaflet.min.js','lib/leaflet/leaflet.css','lib/leaflet-rotate.js','lib/xlsx.full.min.js','lib/fonts/commissioner.css'];
 const TILE_HOSTS=/(^|\.)tile\.openstreetmap\.org$|^server\.arcgisonline\.com$|^core-(sat|renderer-tiles)\.maps\.yandex\.net$/;
@@ -47,6 +47,8 @@ self.addEventListener('fetch',e=>{const req=e.request;if(req.method!='GET')retur
   if(SKIP.test(u.hostname))return;
   if(TILE_HOSTS.test(u.hostname)){e.respondWith(tile(req));return}
   if(u.origin!==self.location.origin)return;
+  /* 23.12.2026 (Иль): страницы без входа (для МУП, монтажников) офлайн-режим не трогает — всегда напрямую из сети */
+  if(/\/(sverlenie-sip|vetki-mup)\.html$/.test(u.pathname))return;
   if(u.pathname.includes('/data/mirror/')){e.respondWith(netFirst(req,DATA));return}
   if(u.pathname.includes('/lib/')){e.respondWith(swr(req));return}
   e.respondWith(netFirst(req,CORE,PAGE_TO))});
