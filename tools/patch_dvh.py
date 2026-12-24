@@ -9,5 +9,5 @@ CSS = ('<style>/*DVH*/@supports (height:100dvh){body{height:100dvh}}'
 for f in sys.argv[1:]:
     s = open(f, encoding='utf-8').read()
     if '/*DVH*/' in s: print(f, 'уже'); continue
-    i = s.rindex('</head>'); s = s[:i] + CSS + s[i:]
+    i = s.index('</head>'); s = s[:i] + CSS + s[i:]  # первый </head>: второй — внутри шаблона печати
     open(f, 'w', encoding='utf-8').write(s); print(f, 'ok')
